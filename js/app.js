@@ -9,6 +9,7 @@
     ['labs', '血液與健檢'],
     ['training', '訓練'],
     ['sleep', '睡眠'],
+    ['plan', '每週計畫'],
   ];
   const view = document.getElementById('view');
   const nav = document.querySelector('.nav');

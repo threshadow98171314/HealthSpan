@@ -10,9 +10,11 @@
   const M = () => HS.training.MUSCLES;
 
   const isCardio = (ex) => ex.muscle === 'cardio';
+  const kgOf = (x) => HS.training.kgOf(x);
   // Epley 公式估計 1RM，只採 12 下以內的組
-  const e1rm = (kg, reps) => (kg > 0 && reps > 0 && reps <= 12 ? kg * (1 + reps / 30) : 0);
+  const e1rm = (w, reps) => (w > 0 && reps > 0 && reps <= 12 ? w * (1 + reps / 30) : 0);
 
+  // 訓練量只計算有標單位（可換算成公斤）的組
   function summary(s) {
     const out = { sets: 0, volume: 0, cardioMin: 0, byMuscle: {} };
     for (const ex of s.exercises) {
@@ -20,7 +22,7 @@
         if (isCardio(ex)) { out.cardioMin += x.min || 0; continue; }
         if (!(x.reps > 0)) continue;
         out.sets++;
-        out.volume += (x.kg || 0) * x.reps;
+        out.volume += (kgOf(x) || 0) * x.reps;
         out.byMuscle[ex.muscle] = (out.byMuscle[ex.muscle] || 0) + 1;
       }
     }
@@ -49,29 +51,40 @@
     const prev7 = list.filter((s) => age(s) >= 7 && age(s) < 14);
     const monday = weekStart(now);
     const weeks = [];
-    for (let i = 7; i >= 0; i--) {
+    for (let i = 11; i >= 0; i--) {
       const start = monday - i * 7 * DAY;
       weeks.push({ start, n: list.filter((s) => HS.time(s.date) >= start && HS.time(s.date) < start + 7 * DAY).length });
     }
+    // 主要動作進步：有單位的用公斤，機台刻度沒有單位時用刻度數字（同一台機器前後仍可比較）
     const lifts = {};
     for (const s of list) {
       for (const ex of s.exercises) {
-        if (isCardio(ex)) continue;
-        const best = Math.max(0, ...ex.sets.map((x) => e1rm(x.kg, x.reps)));
+        if (isCardio(ex) || ex.muscle === 'core') continue;
+        const vals = ex.sets.map((x) => ({ v: e1rm(kgOf(x) ?? x.w, x.reps), kg: kgOf(x) != null, bar: !!x.bar }));
+        const best = Math.max(0, ...vals.map((x) => x.v));
         if (!best) continue;
-        const pts = (lifts[ex.name] = lifts[ex.name] || {});
-        pts[s.date] = Math.max(pts[s.date] || 0, Math.round(best * 10) / 10);
+        const l = (lifts[ex.name] = lifts[ex.name] || { byDate: {}, kg: 0, scale: 0, bar: false });
+        l.byDate[s.date] = Math.max(l.byDate[s.date] || 0, Math.round(best * 10) / 10);
+        vals.forEach((x) => { if (x.kg) l.kg++; else l.scale++; if (x.bar) l.bar = true; });
       }
     }
     const liftSeries = Object.entries(lifts)
-      .map(([name, byDate]) => [name, Object.entries(byDate).map(([date, v]) => ({ date, t: HS.time(date), v, source: '' })).sort((a, b) => a.t - b.t)])
+      .map(([name, l]) => [name, Object.entries(l.byDate).map(([date, v]) => ({ date, t: HS.time(date), v, source: '' })).sort((a, b) => a.t - b.t),
+        l.scale && !l.kg ? '機台刻度' : l.kg && !l.scale ? (l.bar ? 'kg（不含空槓）' : 'kg') : '單位混用'])
       .sort((a, b) => b[1].length - a[1].length)
-      .slice(0, 4);
+      .slice(0, 6);
+    // 近 8 週平均（給每週計畫比較用）
+    const last56 = list.filter((s) => age(s) < 56);
+    const avg8 = last56.map(summary).reduce(add, zero());
     return {
       list, total: list.length, week: last7.length, weekStatus: HS.grade('weeklySessions', last7.length),
       lastDate: list[0] && list[0].date,
       last7: last7.map(summary).reduce(add, zero()), prev7: prev7.map(summary).reduce(add, zero()),
       weeks, liftSeries,
+      avgSessions8: last56.length / 8,
+      avgSetsByMuscle8: Object.fromEntries(Object.entries(avg8.byMuscle).map(([m, n]) => [m, n / 8])),
+      weekSets: (start) => list.filter((s) => HS.time(s.date) >= start && HS.time(s.date) < start + 7 * DAY).map(summary).reduce(add, zero()),
+      weekStart,
     };
   }
   HS.trainingStats = stats;
@@ -91,17 +104,27 @@
       out.push({ s: r < -0.3 ? 'fair' : 'good', text: `近 7 天訓練量 ${fmtNum(st.last7.volume)} kg，比前 7 天 ${r >= 0 ? '多' : '少'} ${Math.abs(Math.round(r * 100))}%。` });
     }
     out.push({ s: st.last7.cardioMin >= 60 ? 'good' : 'fair', text: `近 7 天有氧 ${st.last7.cardioMin} 分鐘；為了提升 HDL、降低血壓，建議每週 60–135 分鐘。` });
-    for (const [name, pts] of st.liftSeries) {
+    for (const [name, pts, unit] of st.liftSeries.slice(0, 4)) {
       if (pts.length < 2) continue;
       const d = pts[pts.length - 1].v - pts[0].v;
-      out.push({ s: d >= 0 ? 'good' : 'fair', text: `${name} 估計 1RM ${pts[pts.length - 1].v} kg，比 ${fmtDate(pts[0].date)} ${d >= 0 ? '進步' : '下降'} ${Math.abs(d).toFixed(1)} kg。` });
+      const u = unit.startsWith('kg') ? 'kg' : '';
+      out.push({ s: d >= 0 ? 'good' : 'fair', text: `${name}：估計 1RM ${pts[pts.length - 1].v}${u ? ` ${u}` : `（${unit}）`}，比 ${fmtDate(pts[0].date)} ${d >= 0 ? '進步' : '下降'} ${Math.abs(d).toFixed(1)}${u ? ` ${u}` : ''}。` });
     }
     return out;
   }
 
-  const setText = (ex) => (isCardio(ex)
-    ? ex.sets.map((x) => `${x.min || 0} 分鐘${x.km ? `／${x.km} km` : ''}`).join('、')
-    : ex.sets.map((x) => `${x.kg ? `${x.kg} kg` : '自體重'} × ${x.reps || 0}`).join('、'));
+  // 連續相同的組合併顯示，例如「空槓+兩邊各25lbs × 12 × 3 組」
+  function setText(ex) {
+    if (isCardio(ex)) return ex.sets.map((x) => `${x.min || 0} 分鐘${x.km ? `／${x.km} km` : ''}`).join('、');
+    const label = (x) => `${x.load || (x.w != null ? `${x.w}${x.unit || ''}` : x.kg != null ? `${x.kg}kg` : '自體重')} × ${x.reps || 0}`;
+    const groups = [];
+    for (const x of ex.sets) {
+      const l = label(x);
+      if (groups.length && groups[groups.length - 1][0] === l) groups[groups.length - 1][1]++;
+      else groups.push([l, 1]);
+    }
+    return groups.map(([l, n]) => (n > 1 ? `${l} × ${n} 組` : l)).join('、');
+  }
 
   function sessionCard(s) {
     const x = summary(s);
@@ -116,7 +139,7 @@
         </div>`}
       </div>
       <div class="log-body">
-        ${s.exercises.map((ex) => `<div><strong>${esc(ex.name)}</strong> <span class="muted">${esc(M()[ex.muscle] || '')}</span>　${esc(setText(ex))}</div>`).join('')}
+        ${s.exercises.map((ex) => `<div><strong>${esc(ex.name)}</strong> <span class="muted">${esc(M()[ex.muscle] || '')}</span>　${esc(setText(ex))}${ex.note ? `<span class="muted">（${esc(ex.note)}）</span>` : ''}</div>`).join('')}
         ${s.notes ? `<div class="muted">備註：${esc(s.notes)}</div>` : ''}
       </div>
     </div>`;
@@ -159,8 +182,8 @@
         ${st.total ? `
         <section class="section grid g2">
           <div class="card">
-            <div class="card-head"><h3>每週訓練次數</h3><span class="muted">近 8 週，目標 4–5 次</span></div>
-            <div class="chart short"><canvas id="tr-weeks" role="img" aria-label="近 8 週每週訓練次數長條圖"></canvas></div>
+            <div class="card-head"><h3>每週訓練次數</h3><span class="muted">近 12 週，目標 4–5 次</span></div>
+            <div class="chart short"><canvas id="tr-weeks" role="img" aria-label="近 12 週每週訓練次數長條圖"></canvas></div>
           </div>
           <div class="card">
             <div class="card-head"><h3>近 7 天各肌群組數</h3><span class="muted">以主要肌群計算，目標 10–20 組</span></div>
@@ -168,8 +191,8 @@
           </div>
         </section>
         ${st.liftSeries.length ? `<section class="section">
-          <div class="section-head"><h2>主要動作進步</h2><span class="sub">估計 1RM（Epley 公式，採 12 下以內的組）</span></div>
-          <div class="grid g2">${st.liftSeries.map(([name], i) => `<div class="card"><h3>${esc(name)}</h3><div class="chart short"><canvas data-lift="${i}" role="img" aria-label="${esc(name)}估計 1RM 趨勢"></canvas></div></div>`).join('')}</div>
+          <div class="section-head"><h2>主要動作進步</h2><span class="sub">估計 1RM（Epley 公式，採 12 下以內的組）；機台沒有標單位時用刻度數字比較</span></div>
+          <div class="grid g2">${st.liftSeries.map(([name, , unit], i) => `<div class="card"><div class="card-head"><h3>${esc(name)}</h3><span class="muted">${esc(unit)}</span></div><div class="chart short"><canvas data-lift="${i}" role="img" aria-label="${esc(name)}估計 1RM 趨勢"></canvas></div></div>`).join('')}</div>
         </section>` : ''}` : ''}
 
         <section class="section">
@@ -207,8 +230,8 @@
         format: (v) => `${v} 次`,
       });
       root.querySelectorAll('canvas[data-lift]').forEach((cv) => {
-        const [name, pts] = st.liftSeries[Number(cv.dataset.lift)];
-        HS.charts.trend(cv, { key: 'e1rm', label: `${name} 估計 1RM`, unit: 'kg', points: pts });
+        const [name, pts, unit] = st.liftSeries[Number(cv.dataset.lift)];
+        HS.charts.trend(cv, { key: 'e1rm', label: `${name} 估計 1RM`, unit: unit.startsWith('kg') ? 'kg' : `（${unit}）`, points: pts });
       });
     },
   };

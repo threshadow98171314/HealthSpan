@@ -3,7 +3,7 @@
   'use strict';
 
   const R = window.HSRemote;
-  const APP = ['core', 'store', 'health-import', 'charts', 'views/overview', 'views/body', 'views/labs', 'views/training-form', 'views/training', 'views/sleep', 'export', 'app'];
+  const APP = ['core', 'store', 'health-import', 'charts', 'views/overview', 'views/body', 'views/labs', 'views/training-form', 'views/training', 'views/sleep', 'views/plan', 'export', 'app'];
   const gate = document.getElementById('gate');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 

@@ -70,7 +70,7 @@
       `### ${s.date}　${s.title || '訓練'}${s.durationMin ? `（${s.durationMin} 分鐘）` : ''}`,
       ...s.exercises.map((ex) => `- ${ex.name}（${M[ex.muscle] || ex.muscle}）：${ex.muscle === 'cardio'
         ? ex.sets.map((x) => `${x.min || 0} 分鐘${x.km ? ` ${x.km} km` : ''}`).join('、')
-        : ex.sets.map((x) => `${x.kg ? `${x.kg} kg` : '自體重'} × ${x.reps || 0}`).join('、')}`),
+        : ex.sets.map((x) => `${x.load || (x.w != null ? `${x.w}${x.unit || ''}` : x.kg != null ? `${x.kg}kg` : '自體重')} × ${x.reps || 0}`).join('、')}${ex.note ? `（${ex.note}）` : ''}`),
       s.notes ? `- 備註：${s.notes}` : '',
     ].filter(Boolean).join('\n'))].join('\n\n');
   }

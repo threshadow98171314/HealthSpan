@@ -240,6 +240,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .watch { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--s); border-radius: 12px; background: var(--surface); }
 
 .reco h3 { margin-bottom: 8px; }
+.plan-list { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; }
+.plan-list li + li { margin-top: 4px; }
 .reco ul { margin: 0; padding-left: 18px; color: var(--ink-2); font-size: 14px; }
 .reco li + li { margin-top: 6px; }
 
