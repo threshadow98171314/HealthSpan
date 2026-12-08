@@ -92,13 +92,14 @@
   // 依紀錄即時計算的分析（規則式）；較完整的評估請 Claude 重新分析
   function insights(st) {
     if (!st.total) return [];
-    const out = [{ s: st.weekStatus, text: `近 7 天訓練 ${st.week} 次；健美目標建議每週 4–5 次。` }];
+    const out = [{ s: st.weekStatus, text: `近 7 天訓練 ${st.week} 次；每週計畫是 ${target()} 次。` }];
     const gap = HS.daysSince(st.lastDate);
-    if (gap >= 4) out.push({ s: gap >= 7 ? 'warn' : 'fair', text: `距離上次訓練已經 ${gap} 天。` });
-    const low = MAJOR.filter((m) => (st.last7.byMuscle[m] || 0) < 6).map((m) => M()[m]);
-    if (st.week && low.length) out.push({ s: 'fair', text: `近 7 天少於 6 組的肌群：${low.join('、')}。每個肌群每週 10–20 組較利於增肌。` });
-    const high = MAJOR.filter((m) => (st.last7.byMuscle[m] || 0) > 20).map((m) => `${M()[m]} ${st.last7.byMuscle[m]} 組`);
-    if (high.length) out.push({ s: 'fair', text: `${high.join('、')}，超過每週 20 組，留意恢復與關節負擔。` });
+    if (gap >= 8) out.push({ s: gap >= 14 ? 'warn' : 'fair', text: `距離上次訓練已經 ${gap} 天。` });
+    const targets = muscleTargets();
+    const low = Object.entries(targets).filter(([m, [lo]]) => lo > 0 && (st.last7.byMuscle[m] || 0) < lo).map(([m]) => M()[m]);
+    if (st.week && low.length) out.push({ s: 'fair', text: `近 7 天還沒達到每週目標組數的肌群：${low.join('、')}。` });
+    const high = Object.entries(targets).filter(([m, [, hi]]) => (st.last7.byMuscle[m] || 0) > Math.max(hi * 1.3, 20)).map(([m]) => `${M()[m]} ${st.last7.byMuscle[m]} 組`);
+    if (high.length) out.push({ s: 'fair', text: `${high.join('、')}，明顯超過目標，留意恢復與關節負擔。` });
     if (st.prev7.volume > 0 && st.last7.volume > 0) {
       const r = st.last7.volume / st.prev7.volume - 1;
       out.push({ s: r < -0.3 ? 'fair' : 'good', text: `近 7 天訓練量 ${fmtNum(st.last7.volume)} kg，比前 7 天 ${r >= 0 ? '多' : '少'} ${Math.abs(Math.round(r * 100))}%。` });
@@ -139,19 +140,26 @@
         </div>`}
       </div>
       <div class="log-body">
-        ${s.exercises.map((ex) => `<div><strong>${esc(ex.name)}</strong> <span class="muted">${esc(M()[ex.muscle] || '')}</span>　${esc(setText(ex))}${ex.note ? `<span class="muted">（${esc(ex.note)}）</span>` : ''}</div>`).join('')}
+        ${s.exercises.map((ex) => `<div><strong>${esc(ex.name)}</strong> <span class="muted">${esc(M()[ex.muscle] || '')}</span>　${esc(setText(ex))}${ex.note ? `<span class="muted">（${esc(ex.note)}）</span>` : ''}${ex.inferred ? `<div class="muted" style="font-size:12px">推定：${esc(ex.inferred)}${ex.originalName ? `（原寫「${esc(ex.originalName)}」）` : ''}</div>` : ''}</div>`).join('')}
         ${s.notes ? `<div class="muted">備註：${esc(s.notes)}</div>` : ''}
       </div>
     </div>`;
   }
 
+  // 每週目標組數：以「每週計畫」為準，沒有計畫時用一般建議 10–20 組
+  const target = () => (HS.planTarget ? HS.planTarget() : 4);
+  function muscleTargets() {
+    const p = HS.A.weeklyPlan;
+    return p && p.muscleTargets ? p.muscleTargets : Object.fromEntries(MAJOR.map((m) => [m, [10, 20]]));
+  }
+
   function muscleBars(st) {
-    return MAJOR.map((m) => {
+    return Object.entries(muscleTargets()).map(([m, t]) => {
       const n = st.last7.byMuscle[m] || 0;
-      const s = HS.grade('weeklySets', n);
-      return `<div style="padding:8px 0">
-        <div class="metric-row"><span>${esc(M()[m])}</span><span class="num">${n} 組 ${chip(s)}</span></div>
-        ${HS.rangeBar('weeklySets', n)}
+      const s = HS.vsTarget ? HS.vsTarget(n, t) : HS.grade('weeklySets', n);
+      return `<div class="metric-row" style="padding:7px 0;border-bottom:1px solid var(--line-2)">
+        <span>${esc(M()[m])} <span class="muted">目標 ${t[0]}–${t[1]}${t[0] === 0 ? '（可選）' : ''}</span></span>
+        <span class="num">${n} 組 ${chip(s)}</span>
       </div>`;
     }).join('');
   }
@@ -182,11 +190,11 @@
         ${st.total ? `
         <section class="section grid g2">
           <div class="card">
-            <div class="card-head"><h3>每週訓練次數</h3><span class="muted">近 12 週，目標 4–5 次</span></div>
+            <div class="card-head"><h3>每週訓練次數</h3><span class="muted">近 12 週，計畫每週 ${target()} 次</span></div>
             <div class="chart short"><canvas id="tr-weeks" role="img" aria-label="近 12 週每週訓練次數長條圖"></canvas></div>
           </div>
           <div class="card">
-            <div class="card-head"><h3>近 7 天各肌群組數</h3><span class="muted">以主要肌群計算，目標 10–20 組</span></div>
+            <div class="card-head"><h3>近 7 天各肌群組數</h3><span class="muted">以主要肌群計算，目標見每週計畫</span></div>
             ${muscleBars(st)}
           </div>
         </section>

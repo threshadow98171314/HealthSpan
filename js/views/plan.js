@@ -5,15 +5,17 @@
   const HS = window.HS;
   const { esc, chip } = HS;
   const DAY = 864e5;
-  const TYPE = { train: ['重訓', 'good'], cardio: ['有氧', 'info'], rest: ['休息', 'info'] };
+  const TYPE = { train: ['重訓', 'good'], cardio: ['有氧', 'info'], move: ['活動', 'info'], rest: ['休息', 'info'] };
   const MUSCLE_ORDER = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes', 'biceps', 'triceps', 'core'];
 
-  // 實際組數和目標區間比較
+  // 實際組數和目標區間比較；下限為 0 的肌群是「可選」
   function vsTarget(n, [lo, hi]) {
     if (n >= lo && n <= hi * 1.3) return 'good';
     if (n > hi * 1.3) return 'fair';
     return n >= lo * 0.6 ? 'fair' : n > 0 ? 'warn' : 'bad';
   }
+  HS.vsTarget = vsTarget;
+  HS.planTarget = () => (HS.A.weeklyPlan && HS.A.weeklyPlan.sessionsPerWeek) || 4;
 
   function progressSection(p) {
     const st = HS.trainingStats ? HS.trainingStats() : null;
@@ -27,9 +29,9 @@
       if (!t) return '';
       const n = week.byMuscle[m] || 0;
       const avg = st.avgSetsByMuscle8[m] || 0;
-      return `<tr><th scope="row">${esc(M[m])}</th><td>${t[0]}–${t[1]}</td><td>${n} ${chip(vsTarget(n, t))}</td><td>${avg.toFixed(1)} ${chip(vsTarget(avg, t))}</td></tr>`;
+      return `<tr><th scope="row">${esc(M[m])}</th><td>${t[0]}–${t[1]}${t[0] === 0 ? '（可選）' : ''}</td><td>${n} ${chip(vsTarget(n, t))}</td><td>${avg.toFixed(1)} ${chip(vsTarget(avg, t))}</td></tr>`;
     }).join('');
-    const target = 4;
+    const target = HS.planTarget();
     return `<section class="section">
       <div class="section-head"><h2>執行狀況</h2><span class="sub">本週從 ${HS.md(monday)}（一）起算；組數依訓練紀錄自動計算</span></div>
       <div class="grid g3">
@@ -93,7 +95,11 @@
         <section class="section">
           <div class="section-head"><h2>訓練安排</h2><span class="sub">組數 × 次數；動作以你常用的機台為主</span></div>
           <div class="grid g2">${p.days.map(dayCard).join('')}</div>
-          <div class="card" style="margin-top:14px"><div class="ai">${esc(p.progression)}</div></div>
+          <div class="card" style="margin-top:14px;display:grid;gap:10px">
+            <div class="ai">${esc(p.progression)}</div>
+            ${p.legsNote ? `<div class="ai">${esc(p.legsNote)}</div>` : ''}
+            ${p.cramps ? `<div class="ai">${esc(p.cramps)}</div>` : ''}
+          </div>
         </section>
 
         <section class="section">
@@ -108,7 +114,7 @@
 
         <section class="section grid g2">
           <div class="card reco"><h3>每週檢查清單</h3><ul>${p.checklist.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>
-          <div class="card reco"><h3>想跟你討論</h3><ul>${p.questions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+          <div class="card reco"><h3>還想了解</h3><ul>${p.questions.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
             <p class="metric-meta" style="margin:10px 0 0">在對話中回答 Claude，計畫會依你的回覆更新。</p></div>
         </section>
 
