@@ -116,6 +116,7 @@
       return `<section class="section">${head}${notes}<div class="card empty">
         <h3>還沒有 Apple Watch 數據</h3>
         <p>在 iPhone 設定好「HealthSpan 睡眠上傳」捷徑後，每天早上會自動上傳昨晚的睡眠、靜止心率與 HRV；打開這個網站時會自動整理進來。</p>
+        <a class="btn primary" href="setup.html">打開設定教學</a>
       </div></section>`;
     }
     const recent = w.nights.slice(-30).reverse();

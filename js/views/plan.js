@@ -17,6 +17,16 @@
   HS.vsTarget = vsTarget;
   HS.planTarget = () => (HS.A.weeklyPlan && HS.A.weeklyPlan.sessionsPerWeek) || 4;
 
+  // 步數（Apple Watch 匯入後才會出現）；今天還沒過完，不列入平均
+  function stepsCard() {
+    const list = HS.health ? HS.health.data().steps.filter((x) => x.date !== HS.todayStr() && HS.daysSince(x.date) <= 7) : [];
+    if (!list.length) return '';
+    const avg = Math.round(list.reduce((a, x) => a + x.n, 0) / list.length);
+    return `<div class="card metric" style="margin-top:14px">
+      <div class="metric-top"><span class="metric-name">近 ${list.length} 天平均步數</span>${chip(avg >= 8000 ? 'good' : avg >= 6000 ? 'fair' : 'warn')}</div>
+      <div class="metric-value"><b class="num">${HS.fmtNum(avg)}</b><span class="unit">步 / 天，目標 8,000</span></div></div>`;
+  }
+
   function progressSection(p) {
     const st = HS.trainingStats ? HS.trainingStats() : null;
     if (!st) return '';
@@ -43,6 +53,7 @@
           <div class="metric-value"><b class="num">${st.lastDate ? esc(HS.ago(st.lastDate)) : '—'}</b></div>
           <div class="metric-meta">${st.lastDate ? esc(HS.fmtDate(st.lastDate)) : ''}</div></div>
       </div>
+      ${stepsCard()}
       <div class="card" style="margin-top:14px"><div class="table-wrap"><table>
         <thead><tr><th scope="col">肌群</th><th scope="col">每週目標組數</th><th scope="col">本週</th><th scope="col">近 8 週平均</th></tr></thead>
         <tbody>${rows}</tbody>

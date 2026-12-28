@@ -86,6 +86,10 @@
     }
     if (h && h.restingHR.length) parts.push('### 靜止心率（次／分）', table(['日期', '靜止心率'], h.restingHR.slice().reverse().map((x) => [x.date, x.bpm])));
     if (h && h.hrv.length) parts.push('### HRV（ms，當日平均）', table(['日期', 'HRV', '樣本數'], h.hrv.slice().reverse().map((x) => [x.date, x.ms, x.n])));
+    if (h && h.steps.length) parts.push('### 步數', table(['日期', '步數'], h.steps.slice().reverse().map((x) => [x.date, x.n])));
+    if (h && h.exerciseMin.length) parts.push('### 運動分鐘（Apple Watch）', table(['日期', '分鐘'], h.exerciseMin.slice().reverse().map((x) => [x.date, x.min])));
+    const ws = HS.health ? HS.health.sessions() : [];
+    if (ws.length) parts.push('### 運動時段（Apple Watch）', table(['日期', '類型', '開始', '結束', '運動分鐘'], ws.map((x) => [x.date, x.name || '運動', time(x.start), time(x.end), dash(x.activeMin)])));
     const list = HS.store.list('sleep');
     if (list.length) {
       parts.push('## 睡眠：手動紀錄（新到舊）', table(['日期（起床）', '就寢', '起床', '時數', '品質 1–5', '夜醒', '備註'],
@@ -127,7 +131,7 @@
     data.training = HS.store.list('training').map(({ readonly, ...x }) => x);
     data.sleep = HS.store.list('sleep').map(({ readonly, ...x }) => x);
     const h = HS.health ? HS.health.data() : null;
-    if (h) data.appleHealth = { source: h.source, nights: h.nights, restingHR: h.restingHR, hrv: h.hrv };
+    if (h) data.appleHealth = { source: h.source, nights: h.nights, restingHR: h.restingHR, hrv: h.hrv, steps: h.steps, exerciseMin: h.exerciseMin, sessions: HS.health.sessions() };
     if (!opts.sleep) delete data.appleHealth;
     if (!opts.body) delete data.bodyComposition;
     if (!opts.labs) delete data.checkups;

@@ -104,7 +104,11 @@
       const r = st.last7.volume / st.prev7.volume - 1;
       out.push({ s: r < -0.3 ? 'fair' : 'good', text: `近 7 天訓練量 ${fmtNum(st.last7.volume)} kg，比前 7 天 ${r >= 0 ? '多' : '少'} ${Math.abs(Math.round(r * 100))}%。` });
     }
-    out.push({ s: st.last7.cardioMin >= 60 ? 'good' : 'fair', text: `近 7 天有氧 ${st.last7.cardioMin} 分鐘；為了提升 HDL、降低血壓，建議每週 60–135 分鐘。` });
+    // 手錶記到、但那天沒有重訓紀錄的運動，視為有氧
+    const logged = new Set(st.list.map((s) => s.date));
+    const watchMin = watchSessions().filter((x) => HS.daysSince(x.date) < 7 && !logged.has(x.date)).reduce((a, x) => a + (x.activeMin || spanMin(x)), 0);
+    const cardio = st.last7.cardioMin + watchMin;
+    out.push({ s: cardio >= 60 ? 'good' : 'fair', text: `近 7 天有氧 ${cardio} 分鐘${watchMin ? `（其中 ${watchMin} 分鐘來自 Apple Watch）` : ''}；為了提升 HDL、降低血壓，建議每週 60–135 分鐘。` });
     for (const [name, pts, unit] of st.liftSeries.slice(0, 4)) {
       if (pts.length < 2) continue;
       const d = pts[pts.length - 1].v - pts[0].v;
@@ -127,10 +131,49 @@
     return groups.map(([l, n]) => (n > 1 ? `${l} × ${n} 組` : l)).join('、');
   }
 
+  // ---------- Apple Watch ----------
+  const watchSessions = () => (HS.health ? HS.health.sessions() : []);
+  const spanMin = (x) => Math.round((Date.parse(x.end) - Date.parse(x.start)) / 60000);
+  const clock = (iso) => { const d = new Date(iso); return `${HS.pad2(d.getHours())}:${HS.pad2(d.getMinutes())}`; };
+
+  function watchSection(st) {
+    if (!HS.health) return '';
+    const h = HS.health.data();
+    const status = HS.health.status();
+    const list = watchSessions();
+    const last = h.received.exercise || h.received.workout;
+    const head = `<div class="section-head"><h2>Apple Watch 運動</h2><span class="sub">${status.busy ? '正在整理匯入檔…' : last ? `最後收到 ${esc(fmtDate(last.slice(0, 10)))}` : '尚未收到'}</span></div>
+      ${[status.error, ...h.problems].filter(Boolean).map((t) => `<p class="gate-err">${esc(t)}</p>`).join('')}`;
+    if (!list.length && !h.exerciseMin.length) {
+      return `<section class="section">${head}<div class="card empty">
+        <h3>還沒有 Apple Watch 運動數據</h3>
+        <p>照「捷徑設定教學」建立「HealthSpan 運動上傳」後，每天會自動帶入運動時段與運動分鐘。</p>
+        <a class="btn" href="setup.html">打開設定教學</a>
+      </div></section>`;
+    }
+    const logged = new Set(st.list.map((s) => s.date));
+    const rows = list.slice(0, 20).map((x) => `<tr>
+      <th scope="row">${esc(fmtDate(x.date))}（${WEEKDAY[HS.parseDate(x.date).getDay()]}）</th>
+      <td>${esc(x.name || '運動')}</td><td>${clock(x.start)}–${clock(x.end)}</td><td>${spanMin(x)}</td><td>${x.activeMin || '—'}</td>
+      <td>${logged.has(x.date) ? '有' : '<span class="muted">沒有</span>'}</td></tr>`).join('');
+    return `<section class="section">${head}
+      <div class="grid g2">
+        <div class="card"><div class="card-head"><h3>每天運動分鐘</h3><span class="muted">最近 14 天，Apple 預設目標 30 分鐘</span></div>
+          <div class="chart short"><canvas id="aw-exercise" role="img" aria-label="每天運動分鐘長條圖"></canvas></div></div>
+        <div class="card"><div class="card-head"><h3>運動時段</h3><span class="muted">由手錶的運動分鐘推算</span></div>
+          ${rows ? `<div class="table-wrap"><table>
+            <thead><tr><th scope="col">日期</th><th scope="col">類型</th><th scope="col">時間</th><th scope="col">全長 分</th><th scope="col">運動 分</th><th scope="col">訓練紀錄</th></tr></thead>
+            <tbody>${rows}</tbody></table></div>` : '<p class="muted">還沒有連續 10 分鐘以上的運動。</p>'}</div>
+      </div>
+    </section>`;
+  }
+
   function sessionCard(s) {
     const x = summary(s);
     const wd = WEEKDAY[HS.parseDate(s.date).getDay()];
-    const meta = [`${fmtDate(s.date)}（${wd}）`, s.durationMin ? `${s.durationMin} 分鐘` : '', `${x.sets} 組`, x.volume ? `${fmtNum(x.volume)} kg` : '', x.cardioMin ? `有氧 ${x.cardioMin} 分鐘` : ''].filter(Boolean).join('・');
+    // 同一天手錶記到最長的一次運動，當作這次訓練的實際時間
+    const watch = watchSessions().filter((y) => y.date === s.date).sort((a, b) => spanMin(b) - spanMin(a))[0];
+    const meta = [`${fmtDate(s.date)}（${wd}）`, s.durationMin ? `${s.durationMin} 分鐘` : '', watch ? `Apple Watch ${clock(watch.start)}–${clock(watch.end)}` : '', `${x.sets} 組`, x.volume ? `${fmtNum(x.volume)} kg` : '', x.cardioMin ? `有氧 ${x.cardioMin} 分鐘` : ''].filter(Boolean).join('・');
     return `<div class="card log-item">
       <div class="log-head">
         <div><h3>${esc(s.title || '訓練')}</h3><div class="log-meta">${esc(meta)}</div></div>
@@ -203,6 +246,8 @@
           <div class="grid g2">${st.liftSeries.map(([name, , unit], i) => `<div class="card"><div class="card-head"><h3>${esc(name)}</h3><span class="muted">${esc(unit)}</span></div><div class="chart short"><canvas data-lift="${i}" role="img" aria-label="${esc(name)}估計 1RM 趨勢"></canvas></div></div>`).join('')}</div>
         </section>` : ''}` : ''}
 
+        ${watchSection(st)}
+
         <section class="section">
           <div class="section-head"><h2>紀錄</h2></div>
           ${st.total ? `<div class="log">${st.list.map(sessionCard).join('')}</div>` : `<div class="card empty">
@@ -228,6 +273,15 @@
         }
       };
 
+      const exMin = HS.health ? HS.health.data().exerciseMin.slice(-14) : [];
+      if (HS.charts.ok && exMin.length && root.querySelector('#aw-exercise')) {
+        HS.charts.bars(root.querySelector('#aw-exercise'), {
+          labels: exMin.map((x) => HS.md(HS.time(x.date))),
+          values: exMin.map((x) => x.min),
+          statuses: exMin.map((x) => (x.min >= 30 ? 'good' : x.min >= 15 ? 'fair' : 'warn')),
+          format: (v) => `${v} 分鐘`,
+        });
+      }
       if (!HS.charts.ok || !st.total) return;
       const c = HS.A.criteria.weeklySessions;
       HS.charts.bars(root.querySelector('#tr-weeks'), {
