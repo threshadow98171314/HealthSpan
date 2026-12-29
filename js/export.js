@@ -153,23 +153,24 @@
     const sheet = HS.openSheet({
       title: '匯出與備份',
       body: `
-        <h3 style="margin-bottom:8px">給其他 AI 分析</h3>
-        <div class="btn-row" style="margin-bottom:10px">
-          <label class="tag"><input type="radio" name="fmt" value="md" checked style="width:auto;min-height:0"> Markdown（貼進對話框）</label>
-          <label class="tag"><input type="radio" name="fmt" value="json" style="width:auto;min-height:0"> JSON（上傳檔案）</label>
+        <h3>給其他 AI 分析</h3>
+        <p class="note">選好要放的內容，複製後貼給 ChatGPT、Gemini 等，或下載成檔案上傳。</p>
+        <div class="seg" role="radiogroup" aria-label="格式">
+          <label><input type="radio" name="fmt" value="md" checked><span>文字（貼進對話）</span></label>
+          <label><input type="radio" name="fmt" value="json"><span>JSON（上傳檔案）</span></label>
         </div>
-        <div class="btn-row" style="margin-bottom:10px">${PARTS.map(([k, l]) => `<label class="tag"><input type="checkbox" name="part" value="${k}" checked style="width:auto;min-height:0"> ${l}</label>`).join('')}</div>
+        <div class="choices">${PARTS.map(([k, l]) => `<label><input type="checkbox" name="part" value="${k}" checked>${l}</label>`).join('')}</div>
         <textarea class="preview" readonly aria-label="匯出內容預覽"></textarea>
-        <div class="btn-row" style="margin-top:10px">
+        <div class="btn-row">
           <button type="button" class="btn primary" data-act="copy">複製</button>
           <button type="button" class="btn" data-act="download">下載檔案</button>
-          <span class="metric-meta" data-size></span>
+          <span class="note" data-size></span>
         </div>
-        <h3 style="margin:22px 0 6px">備份紀錄</h3>
-        <p class="metric-meta" style="margin:0 0 10px">訓練與睡眠紀錄會自動同步到私人數據倉庫；這裡可以另外下載一份備份。匯入備份會合併進雲端紀錄。</p>
+        <h3>備份紀錄</h3>
+        <p class="note">訓練與睡眠紀錄會自動同步到私人數據倉庫；這裡可以另外下載一份。匯入備份會合併進雲端紀錄。</p>
         <div class="btn-row">
           <button type="button" class="btn" data-act="backup">下載備份</button>
-          <label class="btn">匯入備份<input type="file" accept="application/json,.json" data-act="restore" hidden></label>
+          <label class="btn file">匯入備份<input type="file" accept="application/json,.json" data-act="restore" class="vh"></label>
         </div>`,
     });
     const root = sheet.el;

@@ -1,93 +1,80 @@
-/* 血液與健檢：依檢驗類別分組，每項含狀態、範圍條、前次比較與 AI 評語 */
+/* 血液與健檢：器官圖 → 要留意的項目 → 分類看全部 → 報告 */
 (() => {
   'use strict';
 
   const HS = window.HS;
-  const { D, esc, fmtKey, unitOf, labelOf, chip, fmtDate } = HS;
+  const { D, A, esc, md, mark } = HS;
   // 健檢報告裡的體重、BMI 沿用身體組成的欄位定義，歸在生命徵象
   const EXTRA = { vitals: ['bmi', 'weightKg'] };
+  // 人體圖上的六個標籤：左邊三個、右邊三個
+  const CALLS = [['lipids', '血管・血脂'], ['liver', '肝臟'], ['kidney', '腎臟・尿酸'], ['vitals', '心臟・血壓'], ['metabolic', '胰臟・血糖'], ['urine', '膀胱・尿液']];
 
-  function latestPair(key) {
-    const series = HS.labSeries(key);
-    if (!series.length) return null;
-    const last = series[series.length - 1];
-    const prev = series.length > 1 ? series[series.length - 2] : null;
-    const isText = last.text != null;
-    const s = isText ? HS.gradeText(key, last.text) : HS.grade(key, last.value);
-    return { last, prev, isText, s };
+  const groupKeys = (g) => D.labDefinitions.filter((d) => d.group === g).map((d) => d.key).concat(EXTRA[g] || []).filter((k) => HS.labSeries(k).length);
+
+  // 每一類的最差狀態和要留意的項數
+  function groupState(g, keys = groupKeys(g)) {
+    const list = keys.map((k) => HS.latestOf(k)).filter((l) => l && l.s);
+    const states = list.map((l) => l.s);
+    return { keys, s: HS.worst(states), flags: HS.flagText(states) };
   }
 
-  function labRow(key) {
-    const p = latestPair(key);
-    if (!p) return '';
-    const { last, prev, isText, s } = p;
-    const value = isText ? esc(last.text) : `${last.qualifier ? `${esc(last.qualifier)} ` : ''}${esc(fmtKey(key, last.value))}`;
-    const printed = last.printed ? `，報告列印 ${esc(last.printed)} ${esc(last.printedUnit)}` : '';
-    const where = `${fmtDate(last.date)}・${esc(last.report.location.split('（')[0])}`;
-    const prevText = prev && !isText && prev.value != null ? `前次 ${esc(fmtKey(key, prev.value))}（${fmtDate(prev.date)}）` : '';
-    return `<div class="lab-row">
-      <div>
-        <div class="lab-name">${esc(labelOf(key))}${chip(s, s === 'info' ? '待確認' : null)}</div>
-        <div class="lab-val"><b class="num"${isText && last.text.length > 8 ? ' style="font-size:15px;font-weight:600"' : ''}>${value}</b><span class="unit">${esc(unitOf(key))}</span></div>
-        <div class="lab-ref">${last.ref ? `參考值 ${esc(last.ref)}${printed}｜` : ''}${where}</div>
-      </div>
-      <div>${isText ? '' : HS.rangeBar(key, last.value, prev ? prev.value : null)}${prevText ? `<div class="lab-ref" style="margin-top:6px">${prevText}</div>` : ''}</div>
-      ${HS.comment(key)}
+  // 心臟只看血壓和脈搏，不含腰圍、BMI
+  const organState = (g) => groupState(g, g === 'vitals' ? ['systolicBP', 'diastolicBP', 'pulse'].filter((k) => HS.latestOf(k)) : undefined);
+
+  function plate() {
+    const states = Object.fromEntries(Object.entries(HS.ORGAN_OF).map(([g, o]) => [o, organState(g).s]));
+    return `<div class="plate plate-organs">
+      <svg class="plate-fig" viewBox="-92 0 184 250" preserveAspectRatio="xMidYMin meet" aria-hidden="true">${HS.figure.body()}${HS.figure.organs((o) => states[o])}</svg>
+      <svg class="plate-lines" aria-hidden="true"></svg>
+      ${CALLS.map(([g, name], i) => {
+        const x = organState(g);
+        return x.keys.length ? `<button type="button" class="call ${i < 3 ? 'left' : 'right'} r${(i % 3) + 1}" data-group="${g}" data-to="${HS.figure.AT[HS.ORGAN_OF[g]]}">
+          <span class="call-h">${mark(x.s)}${name}</span><span class="call-s">${x.flags ? x.flags.split('、')[0] : '良好'}</span></button>` : '';
+      }).join('')}
     </div>`;
   }
 
-  function groupKeys(group) {
-    const keys = D.labDefinitions.filter((d) => d.group === group).map((d) => d.key).concat(EXTRA[group] || []);
-    return keys.filter((k) => HS.labSeries(k).length);
+  function group(g) {
+    const x = groupState(g.key);
+    if (!x.keys.length) return '';
+    return HS.fold(`${mark(x.s)}${esc(g.zh)}`, `${A.sections[g.key] ? `<p class="lead">${esc(A.sections[g.key])}</p>` : ''}<div class="rows">${x.keys.map((k) => HS.metricRow(k)).join('')}</div>`,
+      { small: `${x.keys.length} 項${x.flags ? `・${x.flags}` : ''}`, attr: ` id="lab-${g.key}"` });
   }
 
-  function counts() {
-    const c = { good: 0, fair: 0, warn: 0, bad: 0, info: 0 };
-    for (const g of D.labGroups) for (const k of groupKeys(g.key)) { const p = latestPair(k); if (p && p.s) c[p.s]++; }
-    return c;
-  }
-
-  function reportCard(r) {
-    const f = HS.freshness(r.date);
-    return `<div class="card">
-      <div class="card-head"><h3>${esc(r.kind)}・${esc(r.location)}</h3><span class="tag">${esc(f.label)}・${esc(HS.ago(r.date))}</span></div>
-      <div class="metric-meta">${esc(fmtDate(r.date))}${r.dateNote ? `（${esc(r.dateNote)}）` : ''}・${r.results.length} 項・${esc(r.source)}</div>
-      ${r.purpose ? `<div class="metric-meta">目的：${esc(r.purpose)}</div>` : ''}
-      ${r.doctorSummary ? `<div class="ai" style="margin-top:10px">醫師總評：${esc(r.doctorSummary)}</div>` : ''}
-      ${r.notes && r.notes.length ? `<details style="margin-top:10px"><summary>報告備註</summary><ul class="metric-meta" style="margin:0;padding-left:18px">${r.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></details>` : ''}
-    </div>`;
+  function report(r) {
+    const facts = [['日期', `${HS.fmtDate(r.date)}（${HS.ago(r.date)}）`], ['日期說明', r.dateNote], ['目的', r.purpose], ['來源', r.source], ['項目', `${r.results.length} 項`]].filter(([, v]) => v);
+    return HS.fold(`${md(r.date)}　${esc(r.kind)}`, `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+      ${r.doctorSummary ? `<p class="lead">醫師總評：${esc(r.doctorSummary)}</p>` : ''}${r.notes && r.notes.length ? HS.bullets(r.notes) : ''}`, { small: esc(r.location.split('（')[0]) });
   }
 
   HS.views.labs = {
     title: '血液與健檢',
     render(root) {
       const reports = HS.checkups();
-      const c = counts();
-      const latest = reports[reports.length - 1];
+      const keys = D.labGroups.flatMap((g) => groupKeys(g.key));
+      const flagged = HS.flagged(keys);
       root.innerHTML = `
-        <header class="page-head">
-          <div>
-            <h1>血液與健檢</h1>
-            <div class="sub">共 ${reports.length} 份報告・最新 ${esc(fmtDate(latest.date))}（${esc(HS.ago(latest.date))}）・同一項目有兩次檢驗時以較新的為準</div>
-          </div>
-          <div class="btn-row">${['good', 'fair', 'warn', 'bad'].map((s) => `${chip(s, `${HS.STATUS[s].label} ${c[s]}`)}`).join('')}${c.info ? chip('info', `待確認 ${c.info}`) : ''}</div>
-        </header>
+        ${HS.hero({
+          title: HS.phrase(flagged.length ? `${keys.length} 項檢查，${flagged.length} 項要留意` : `${keys.length} 項檢查都良好`),
+          sub: `最新一次 ${esc(md(reports[reports.length - 1].date))}・同一項驗過多次，以最新的為準`,
+          plate: plate(),
+          cls: 'hero-organs',
+        })}
+        ${flagged.length ? HS.section('要留意的項目', '點一下看評語、判讀區間和趨勢', `<div class="rows">${flagged.map(({ key }) => HS.metricRow(key, { note: true })).join('')}</div>`) : ''}
+        ${HS.section('分類看全部', `${keys.length} 項`, `<div class="folds">${D.labGroups.map(group).join('')}</div>`)}
+        ${HS.section('報告', `${reports.length} 份，新到舊`, `<div class="folds">${reports.slice().reverse().map(report).join('')}</div>`)}
+        ${HS.foot()}`;
+      HS.figure.wire(root.querySelector('.plate'));
 
-        <section class="grid g2">${reports.slice().reverse().map(reportCard).join('')}</section>
-
-        ${D.labGroups.map((g) => {
-          const keys = groupKeys(g.key);
-          if (!keys.length) return '';
-          return `<section class="section">
-            <div class="section-head"><h2>${esc(g.zh)}</h2><span class="sub">${keys.length} 項</span></div>
-            <div class="card">
-              ${HS.sectionComment(g.key)}
-              ${keys.map(labRow).join('')}
-            </div>
-          </section>`;
-        }).join('')}
-
-        <p class="disclaimer">${esc(HS.A.disclaimer)}　範圍條：三角形為最新數值，空心圓為前次；色帶為判讀區間，可能比檢驗參考值嚴格。</p>`;
+      // 點器官：打開那一類並捲到那裡
+      root.onclick = (e) => {
+        const b = e.target.closest('[data-group]');
+        if (!b) return;
+        const d = root.querySelector(`#lab-${b.dataset.group}`);
+        d.open = true;
+        d.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+        d.querySelector('summary').focus({ preventScroll: true });
+      };
     },
   };
 })();

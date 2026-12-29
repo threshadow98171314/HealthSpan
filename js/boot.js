@@ -3,13 +3,15 @@
   'use strict';
 
   const R = window.HSRemote;
-  const APP = ['core', 'store', 'health-import', 'charts', 'views/overview', 'views/body', 'views/labs', 'views/training-form', 'views/training', 'views/sleep', 'views/plan', 'export', 'app'];
+  const APP = ['core', 'store', 'health-import', 'charts', 'figure', 'detail', 'views/overview', 'views/body', 'views/labs', 'views/training-form', 'views/training', 'views/sleep', 'views/plan', 'export', 'app'];
+  const VERSION = (document.currentScript.src.match(/\?.*$/) || [''])[0]; // 沿用 index.html 的版本號，更新後不會讀到舊檔
   const gate = document.getElementById('gate');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  function screen(html) {
+  function screen(html, view) {
     gate.hidden = false;
-    gate.innerHTML = `<div class="gate-card"><div class="brand"><span class="brand-mark">H</span>HealthSpan</div>${html}</div>`;
+    gate.dataset.view = view || 'unlock';
+    gate.innerHTML = `<div class="gate-card"><p class="word">HealthSpan</p>${html}</div>`;
     const first = gate.querySelector('input');
     if (first) first.focus();
   }
@@ -39,15 +41,22 @@
     window.HEALTH_DATA = loaded.data;
     window.HEALTH_ANALYSIS = loaded.analysis;
     window.HS_REMOTE = { token, records: loaded.records };
-    gate.hidden = true;
-    gate.innerHTML = '';
-    document.querySelector('.app').hidden = false;
-    for (const name of APP) {
+    // 程式全部載完才換到網站畫面，不會先閃一下空白
+    let failed = false;
+    const show = () => {
+      if (failed) return;
+      gate.hidden = true;
+      gate.innerHTML = '';
+      document.querySelector('.app').hidden = false;
+    };
+    APP.forEach((name, i) => {
       const s = document.createElement('script');
-      s.src = `js/${name}.js`;
+      s.src = `js/${name}.js${VERSION}`;
       s.async = false; // 依序執行
+      if (i === APP.length - 1) s.onload = show;
+      s.onerror = () => { failed = true; showUnlockOrSetup('網站程式沒有載入完成，請檢查網路後重新整理。'); };
       document.body.appendChild(s);
-    }
+    });
   }
 
   function showSetup(message) {
@@ -60,7 +69,7 @@
         <label class="field"><span>設定登入密碼（至少 8 個字）</span><input type="password" name="pw" autocomplete="new-password"></label>
         <label class="field"><span>再輸入一次密碼</span><input type="password" name="pw2" autocomplete="new-password"></label>
         <button class="btn primary" type="submit">連結並登入</button>
-      </form>`);
+      </form>`, 'setup');
     gate.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target.elements;
@@ -90,7 +99,7 @@
         <label class="field"><span>密碼</span><input type="password" name="pw" autocomplete="current-password"></label>
         <button class="btn primary" type="submit">登入</button>
       </form>
-      <button type="button" class="btn ghost small" data-reset style="margin-top:14px">忘記密碼或要換權杖：清除這台裝置的登入資料</button>`);
+      <button type="button" class="btn text" data-reset>忘記密碼或要換權杖：清除這台裝置的登入資料</button>`);
     gate.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       const pw = e.target.elements.pw.value;
@@ -118,16 +127,16 @@
     };
   }
 
+  const showUnlockOrSetup = (message) => { if (R.vault.has()) showUnlock(message); else showSetup(message); };
+
   const token = R.session.get();
   if (token) {
     busy('正在載入數據…');
     load(token).then((loaded) => start(loaded, token)).catch((err) => {
       R.session.clear();
-      if (R.vault.has()) showUnlock(err.message); else showSetup(err.message);
+      showUnlockOrSetup(err.message);
     });
-  } else if (R.vault.has()) {
-    showUnlock();
   } else {
-    showSetup();
+    showUnlockOrSetup();
   }
 })();

@@ -4,254 +4,339 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>捷徑設定教學 · HealthSpan</title>
+  <meta name="theme-color" content="#1233b8">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>設定教學 · HealthSpan</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <script>
     (function () {
-      var t = null;
+      var d = document.documentElement, t = null;
       try { t = localStorage.getItem('healthspan:theme'); } catch (e) {}
-      document.documentElement.dataset.theme = t || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      d.dataset.theme = t || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      if (d.dataset.theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#0c2069';
+      if (!/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) {
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400..800&display=swap';
+        document.head.appendChild(l);
+      }
     })();
   </script>
-  <link rel="stylesheet" href="css/app.css">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&amp;display=swap">
+  <link rel="stylesheet" href="css/app.css?v=2">
   <style>
-    .guide { max-width: 720px; margin: 0 auto; padding: 20px 16px 72px; }
-    .guide h1 { font-size: 24px; }
-    .guide .lead { margin: 6px 0 18px; color: var(--ink-2); }
-    .part { margin-top: 26px; }
-    .part > h2 { margin-bottom: 4px; font-size: 19px; }
-    .part > p { margin: 0 0 10px; color: var(--ink-2); font-size: 14px; }
-    .step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; margin-top: 10px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
-    .step input[type="checkbox"] { width: 22px; min-height: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); }
-    .step.done { opacity: 0.55; }
-    .step h3 { margin-bottom: 6px; font-size: 16px; }
-    .step ul, .step ol { margin: 0; padding-left: 20px; }
-    .step li + li { margin-top: 6px; }
-    .step p { margin: 8px 0 0; }
-    .copy { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; }
-    .copy pre { margin: 0; font: 13px/1.55 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .copy .btn { flex: none; }
-    .note { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: var(--fair-soft); font-size: 14px; }
-    .bar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--line); overflow: hidden; }
-    .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
-    .guide th, .guide td { white-space: normal; text-align: left; }
+    .app { padding-bottom: 0; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; margin-left: auto; color: #d3dcff; font-size: 15px; font-weight: 600; text-decoration: none; }
+    .back:hover { color: #fff; }
+    .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 0 4px; }
+    .flow li { position: relative; display: grid; justify-items: center; gap: 8px; text-align: center; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+    .flow b { display: block; font-size: 15px; color: #fff; }
+    .flow span { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: rgba(255, 255, 255, .16); color: #fff; }
+    .flow .ic { width: 27px; height: 27px; }
+    .flow li + li::before { content: ""; position: absolute; top: 29px; right: calc(50% + 36px); width: calc(100% - 72px); border-top: 2px dotted rgba(255, 255, 255, .6); }
+    .flow li:last-child span { background: #fff; color: #1233b8; }
+    .meter { display: grid; gap: 7px; font-size: 14px; color: var(--ink-2); }
+    .meter div { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .22); overflow: hidden; }
+    .meter i { display: block; height: 100%; width: 0; border-radius: 4px; background: #fff; transition: width .25s; }
+    .num { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); color: var(--ink-2); font-style: normal; font-size: 14px; font-weight: 700; }
+    .num svg { width: 16px; height: 16px; fill: none; stroke: var(--on-blue); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .done > summary { color: var(--ink-3); }
+    .done .num { background: var(--series); box-shadow: none; }
+    .step { scroll-margin-top: 76px; }
+    .step .fold-body { padding: 0 0 26px 42px; max-width: 660px; }
+    .step ol, .step ul { padding-left: 21px; }
+    .step ol { list-style: decimal; }
+    .step ul { list-style: disc; }
+    .step li::marker { color: var(--ink-3); font-weight: 600; }
+    .step li + li { margin-top: 10px; }
+    .step li > p { margin-top: 8px; }
+    .copy { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin: 10px 0; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--panel); }
+    .copy pre { margin: 0; padding: 9px 0; font: 14px/1.6 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+    .copy .btn { flex: none; background: var(--page); white-space: nowrap; }
+    .opt { display: grid; gap: 18px; max-width: 560px; }
+    .opt p { color: var(--ink-2); font-size: 15px; }
+    code { padding: 1px 6px; border-radius: 6px; background: var(--panel); font: .92em ui-monospace, Menlo, Consolas, monospace; }
+    .tipbox { padding: 12px 14px; border-radius: 12px; background: var(--blue-soft); font-size: 15px; line-height: 1.65; }
+    td, th { white-space: normal; text-align: left; font-size: 15px; }
+    @media (max-width: 480px) { .step .fold-body { padding-left: 0; } }
+    @media (min-width: 960px) { .hero > .wrap { min-height: 330px; } .flow li { font-size: 14px; } .flow b { font-size: 17px; } .flow span { width: 76px; height: 76px; } .flow .ic { width: 34px; height: 34px; } .flow li + li::before { top: 38px; right: calc(50% + 46px); width: calc(100% - 92px); } }
   </style>
 </head>
 <body>
-  <main class="guide">
-    <a href="./">← 回 HealthSpan</a>
-    <h1 style="margin-top:10px">Apple Watch 捷徑設定教學</h1>
-    <p class="lead">全程在 iPhone 上做。做完一步就打勾，關掉再回來也會記得。畫面和這裡寫的不一樣時，截圖傳給 Claude。</p>
-    <div class="muted" id="progress" role="status"></div>
-    <div class="bar"><i id="bar"></i></div>
-
-    <section class="part">
-      <h2>一、權杖與登入</h2>
-      <p>權杖是讓捷徑能把數據存進你私人倉庫的鑰匙。</p>
-
-      <div class="step"><input type="checkbox" data-step="token" aria-label="完成：建立權杖"><div>
-        <h3>1. 建立 GitHub 權杖</h3>
-        <ol>
-          <li>按下面的按鈕，用 Safari 登入 GitHub。名稱、期限和權限都已經填好。</li>
-          <li>找到 <b>Repository access</b>，選 <b>Only select repositories</b>，再選 <b>HealthSpan-data</b>。</li>
-          <li>往下看 <b>Permissions</b>，確認有 <b>Contents</b> 和 <b>Issues</b>，兩個都是 <b>Read and write</b>。</li>
-          <li>按最下面的 <b>Generate token</b>，複製 <code>github_pat_</code> 開頭的那串字。它只會出現一次，先貼到「備忘錄」。</li>
-        </ol>
-        <p><a class="btn primary" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=HealthSpan-iPhone&amp;description=HealthSpan+website+and+iPhone+shortcut&amp;expires_in=366&amp;contents=write&amp;issues=write">打開 GitHub 建立權杖</a></p>
-        <p class="note">之前建過權杖也建議重新建一把，因為舊的可能沒有 Issues 權限。</p>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="login" aria-label="完成：手機登入網站"><div>
-        <h3>2. 在 iPhone 登入網站</h3>
-        <ol>
-          <li>用 Safari 打開 HealthSpan，貼上權杖，設定登入密碼（至少 8 個字）。</li>
-          <li>如果出現的是「輸入密碼」畫面，按「忘記密碼或要換權杖」，再貼新的權杖。</li>
-          <li>按 Safari 的「分享」→「加入主畫面」，以後就能像 App 一樣打開。</li>
-        </ol>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="watch" aria-label="完成：確認手錶有記錄"><div>
-        <h3>3. 確認手錶有在記錄</h3>
-        <ul>
-          <li>睡眠：打開「健康」App 的「睡眠」，看得到昨晚的睡眠階段。</li>
-          <li>重訓：練的時候在手錶打開「體能訓練」App，選肌力訓練類的項目再開始，練完按結束。沒有開的話，手錶常常不會把重訓算進運動分鐘。</li>
+  <div class="app">
+    <header class="top"><div class="wrap"><a class="word" href="./">HealthSpan</a><a class="back" href="./">回網站</a></div></header>
+    <main>
+    <section class="hero"><div class="wrap">
+      <div class="hero-text"><h1><span class="ph">設定一次，</span><span class="ph">手錶數據每天自動進來</span></h1>
+        <p>全程在 iPhone 上做，一次一步，關掉再回來也會記得做到哪。畫面和這裡寫的不一樣時，截圖傳給 Claude。</p></div>
+      <div class="plate" style="gap:22px">
+        <ul class="flow" aria-label="數據怎麼進到網站">
+          <li><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="3"/><path d="M9 6.3l.6-3.3h4.8l.6 3.3M9 17.7l.6 3.3h4.8l.6-3.3M12 9.8V12l1.6 1.2"/></svg></span><div><b>手錶</b>記錄</div></li>
+          <li><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.8"/><path d="M12 15V8.6M9.4 11L12 8.4l2.6 2.6"/></svg></span><div><b>捷徑</b>每天上傳</div></li>
+          <li><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.7a3.5 3.5 0 0 1 7 0v2.8"/></svg></span><div><b>私人倉庫</b>保存</div></li>
+          <li><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12.5h4L9 6l5 12.5 2.8-6h4.7"/></svg></span><div><b>網站</b>分析</div></li>
         </ul>
+        <div class="meter"><span id="progress" role="status"></span><div><i id="bar"></i></div></div>
+      </div>
+    </div></section>
+
+    <section class="sec"><div class="wrap">
+      <header class="sec-head"><h2>一、權杖與登入</h2><p>權杖是讓捷徑能把數據存進你私人倉庫的鑰匙。</p></header>
+      <div class="sec-body"><div class="folds">
+        <details class="fold step" data-step="token">
+          <summary><i class="num">1</i><span>建立 GitHub 權杖</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>按下面的按鈕，用 Safari 登入 GitHub。名稱、期限和權限都已經填好。</li>
+            <li>找到 <b>Repository access</b>，選 <b>Only select repositories</b>，再選 <b>HealthSpan-data</b>。</li>
+            <li>往下看 <b>Permissions</b>，確認有 <b>Contents</b> 和 <b>Issues</b>，兩個都是 <b>Read and write</b>。</li>
+            <li>按最下面的 <b>Generate token</b>，複製 <code>github_pat_</code> 開頭的那串字。它只會出現一次，先貼到「備忘錄」。</li>
+          </ol>
+          <p><a class="btn primary" target="_blank" rel="noopener" href="https://github.com/settings/personal-access-tokens/new?name=HealthSpan-iPhone&amp;description=HealthSpan+website+and+iPhone+shortcut&amp;expires_in=366&amp;contents=write&amp;issues=write">打開 GitHub 建立權杖</a></p>
+          <p class="tipbox">之前建過權杖也建議重新建一把，因為舊的可能沒有 Issues 權限。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="login">
+          <summary><i class="num">2</i><span>加到主畫面再登入</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>用 Safari 打開 HealthSpan，先不用登入。</li>
+            <li>按「分享」→「<b>加入主畫面</b>」。找不到「分享」的話，先點「⋯」。</li>
+            <li>從主畫面打開 HealthSpan，貼上權杖，設定登入密碼（至少 8 個字）。</li>
+          </ol>
+          <p class="tipbox">主畫面的 HealthSpan 和 Safari 是分開登入的，所以在主畫面那個登入就好。如果出現的是「登入」畫面，按「忘記密碼或要換權杖」，再貼新的權杖。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="watch">
+          <summary><i class="num">3</i><span>確認手錶有在記錄</span></summary>
+          <div class="fold-body">
+          <ul>
+            <li>睡眠：打開「健康」App 的「睡眠」，看得到昨晚的睡眠階段。</li>
+            <li>重訓：練的時候在手錶打開「體能訓練」App，選肌力訓練類的項目再開始，練完按結束。沒有開的話，手錶常常不會把重訓算進運動分鐘。</li>
+          </ul>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
       </div></div>
-    </section>
+    </div></section>
 
-    <section class="part">
-      <h2>二、睡眠捷徑</h2>
-      <p>總共 3 個動作。這個做好之後，運動的只要複製一份再改兩個地方。</p>
-
-      <div class="step"><input type="checkbox" data-step="new" aria-label="完成：新增捷徑"><div>
-        <h3>4. 新增捷徑</h3>
-        <p style="margin-top:0">打開「捷徑」App，點右上角「＋」，把最上面的名稱改成：</p>
-        <div class="copy"><pre>HealthSpan 睡眠上傳</pre></div>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="find" aria-label="完成：尋找健康樣本"><div>
-        <h3>5. 動作一：尋找健康樣本</h3>
-        <ol>
-          <li>在搜尋欄輸入「健康樣本」，加入「<b>尋找健康樣本</b>」。不要選到「記錄健康樣本」。</li>
-          <li>點「類型」那一行後面的藍字，選「<b>睡眠</b>」（也可能叫「睡眠分析」）。</li>
-          <li>下一行應該已經是「開始日期 在過去 7 天」，不用改。沒有這行的話，點「加入過濾條件」加上去。</li>
-        </ol>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="text" aria-label="完成：文字"><div>
-        <h3>6. 動作二：文字</h3>
-        <ol>
-          <li>搜尋「文字」，加入「<b>文字</b>」，把下面這段貼進去：</li>
-        </ol>
-        <div class="copy"><pre>HEALTHSPAN sleep
+    <section class="sec"><div class="wrap">
+      <header class="sec-head"><h2>二、睡眠捷徑</h2><p>總共 3 個動作。做好之後，運動的只要複製一份再改兩個地方。</p></header>
+      <div class="sec-body"><div class="folds">
+        <details class="fold step" data-step="new">
+          <summary><i class="num">4</i><span>新增捷徑</span></summary>
+          <div class="fold-body">
+          <p>打開「捷徑」App，點右上角「＋」，把最上面的名稱改成：</p>
+          <div class="copy"><pre>HealthSpan 睡眠上傳</pre></div>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="find">
+          <summary><i class="num">5</i><span>動作一：尋找健康樣本</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>在搜尋欄輸入「健康樣本」，加入「<b>尋找健康樣本</b>」。不要選到「記錄健康樣本」。</li>
+            <li>點「類型」那一行後面的藍字，選「<b>睡眠</b>」（也可能叫「睡眠分析」）。</li>
+            <li>下一行應該已經是「開始日期 在過去 7 天」，不用改。沒有這行的話，點「加入過濾條件」加上去。</li>
+          </ol>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="text">
+          <summary><i class="num">6</i><span>動作二：文字</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>搜尋「文字」，加入「<b>文字</b>」，把下面這段貼進去：</li>
+          </ol>
+          <div class="copy"><pre>HEALTHSPAN sleep
 ##value
 
 ##start
 
 ##end
 </pre></div>
-        <ol start="2">
-          <li>游標點到 <code>##value</code> 下面的空白行，再點鍵盤上方的「<b>健康樣本</b>」。沒看到的話，點「<b>選取變數</b>」，再點動作一下面的「健康樣本」。</li>
-          <li>點剛剛插入的那個「健康樣本」，在跳出的清單裡選「<b>值</b>」。</li>
-          <li><code>##start</code> 下面也插入一個，選「<b>開始日期</b>」。</li>
-          <li><code>##end</code> 下面再插入一個，選「<b>結束日期</b>」。</li>
-        </ol>
-        <p>完成後看起來像這樣（中括號是藍色的變數）：</p>
-        <div class="copy" data-nocopy><pre>HEALTHSPAN sleep
+          <ol start="2">
+            <li>游標點到 <code>##value</code> 下面的空白行，再點鍵盤上方的「<b>健康樣本</b>」。沒看到的話，點「<b>選取變數</b>」，再點動作一下面的「健康樣本」。</li>
+            <li>點剛剛插入的那個「健康樣本」，在跳出的清單裡選「<b>值</b>」。</li>
+            <li><code>##start</code> 下面也插入一個，選「<b>開始日期</b>」。</li>
+            <li><code>##end</code> 下面再插入一個，選「<b>結束日期</b>」。</li>
+          </ol>
+          <p>完成後看起來像這樣（中括號是藍色的變數）：</p>
+          <div class="copy" data-nocopy><pre>HEALTHSPAN sleep
 ##value
 [值]
 ##start
 [開始日期]
 ##end
 [結束日期]</pre></div>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="url">
+          <summary><i class="num">7</i><span>動作三：取得 URL 內容</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>搜尋「URL」，加入「<b>取得 URL 內容</b>」。</li>
+            <li>網址欄如果自動出現「文字」，先把它刪掉，再貼上：
+              <div class="copy"><pre>https://api.github.com/repos/threshadow98171314/HealthSpan-data/issues</pre></div></li>
+            <li>點「<b>顯示更多</b>」（有的版本是一個箭頭），把 <b>GET</b> 改成 <b>POST</b>。</li>
+            <li>在標頭（英文是 Headers）那裡新增一個，左邊填：
+              <div class="copy"><pre>Authorization</pre></div>
+              右邊先貼上這個，<b>後面留一個空格</b>，再接著貼你的權杖：
+              <div class="copy"><pre data-copy="Bearer ">Bearer </pre></div></li>
+            <li>「<b>要求內文</b>」選 <b>JSON</b>，新增兩個欄位，類型都選「文字」：
+              <p>第一個，左邊填 <code>title</code>，右邊填：</p>
+              <div class="copy"><pre>HealthSpan 匯入</pre></div>
+              <p>第二個，左邊填 <code>body</code>，右邊插入變數「<b>文字</b>」（動作二的結果）。</p></li>
+          </ol>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="test">
+          <summary><i class="num">8</i><span>試跑一次</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>按 ▶ 執行。詢問健康資料時全部允許；詢問能不能連到 api.github.com 時選「<b>總是允許</b>」。</li>
+            <li>對照最後出現的文字：</li>
+          </ol>
+          <div class="table-wrap"><table>
+            <thead><tr><th scope="col">看到</th><th scope="col">意思</th></tr></thead>
+            <tbody>
+              <tr><td>一長串，裡面有 <code>html_url</code></td><td>成功</td></tr>
+              <tr><td><code>Bad credentials</code></td><td>權杖貼錯，或 Bearer 後面少一個空格</td></tr>
+              <tr><td><code>Not Found</code></td><td>網址不完整，或權杖沒有選 HealthSpan-data</td></tr>
+              <tr><td><code>Resource not accessible</code></td><td>權杖沒有 Issues 的 Read and write</td></tr>
+              <tr><td><code>Validation Failed</code></td><td>要求內文的 title 或 body 沒填好</td></tr>
+            </tbody>
+          </table></div>
+          <p>接著打開 HealthSpan 的「睡眠」頁，等幾秒就會出現數據。有問題的話，那裡會說明要改哪裡。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
       </div></div>
+    </div></section>
 
-      <div class="step"><input type="checkbox" data-step="url" aria-label="完成：取得 URL 內容"><div>
-        <h3>7. 動作三：取得 URL 內容</h3>
-        <ol>
-          <li>搜尋「URL」，加入「<b>取得 URL 內容</b>」。</li>
-          <li>網址欄如果自動出現「文字」，先把它刪掉，再貼上：
-            <div class="copy"><pre>https://api.github.com/repos/threshadow98171314/HealthSpan-data/issues</pre></div></li>
-          <li>點「<b>顯示更多</b>」（有的版本是一個箭頭），把 <b>GET</b> 改成 <b>POST</b>。</li>
-          <li>在標頭（英文是 Headers）那裡新增一個，左邊填：
-            <div class="copy"><pre>Authorization</pre></div>
-            右邊先貼上這個，<b>後面留一個空格</b>，再接著貼你的權杖：
-            <div class="copy"><pre data-copy="Bearer ">Bearer </pre></div></li>
-          <li>「<b>要求內文</b>」選 <b>JSON</b>，新增兩個欄位，類型都選「文字」：
-            <p>第一個，左邊填 <code>title</code>，右邊填：</p>
-            <div class="copy"><pre>HealthSpan 匯入</pre></div>
-            <p>第二個，左邊填 <code>body</code>，右邊插入變數「<b>文字</b>」（動作二的結果）。</p></li>
-        </ol>
+    <section class="sec"><div class="wrap">
+      <header class="sec-head"><h2>三、健身運動捷徑</h2><p>會帶入每次運動的開始、結束時間和運動分鐘。重量、組數手錶不知道，還是要在網站記錄。</p></header>
+      <div class="sec-body"><div class="folds">
+        <details class="fold step" data-step="exercise">
+          <summary><i class="num">9</i><span>複製一份，改兩個地方</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>長按「HealthSpan 睡眠上傳」→「<b>複製</b>」，打開新的那份，名稱改成：
+              <div class="copy"><pre>HealthSpan 運動上傳</pre></div></li>
+            <li>動作一的類型改成「<b>運動分鐘</b>」。在類型清單搜尋「運動」，名稱可能略有不同，例如「運動時間」。</li>
+            <li>動作二的第一行改成：
+              <div class="copy"><pre>HEALTHSPAN exercise</pre></div></li>
+            <li>按 ▶ 執行，然後看網站「訓練」頁的「Apple Watch 運動」。</li>
+          </ol>
+          <p class="tipbox">類型清單裡如果看得到「體能訓練」，請告訴 Claude，可以改用它，連運動種類都會帶進來。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
       </div></div>
+    </div></section>
 
-      <div class="step"><input type="checkbox" data-step="test" aria-label="完成：試跑"><div>
-        <h3>8. 試跑一次</h3>
-        <ol>
-          <li>按 ▶ 執行。詢問健康資料時全部允許；詢問能不能連到 api.github.com 時選「<b>總是允許</b>」。</li>
-          <li>對照最後出現的文字：</li>
-        </ol>
-        <div class="table-wrap"><table>
-          <thead><tr><th scope="col">看到</th><th scope="col">意思</th></tr></thead>
-          <tbody>
-            <tr><td>一長串，裡面有 <code>html_url</code></td><td>成功</td></tr>
-            <tr><td><code>Bad credentials</code></td><td>權杖貼錯，或 Bearer 後面少一個空格</td></tr>
-            <tr><td><code>Not Found</code></td><td>網址不完整，或權杖沒有選 HealthSpan-data</td></tr>
-            <tr><td><code>Resource not accessible</code></td><td>權杖沒有 Issues 的 Read and write</td></tr>
-            <tr><td><code>Validation Failed</code></td><td>要求內文的 title 或 body 沒填好</td></tr>
-          </tbody>
-        </table></div>
-        <p>接著打開 HealthSpan 的「睡眠」頁，等幾秒就會出現數據。有問題的話，那裡會用紅字說明要改哪裡。</p>
+    <section class="sec"><div class="wrap">
+      <header class="sec-head"><h2>四、每天自動上傳</h2><p>只要排一次，之後每天自己跑。</p></header>
+      <div class="sec-body"><div class="folds">
+        <details class="fold step" data-step="chain">
+          <summary><i class="num">10</i><span>把運動接在睡眠後面</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>打開「HealthSpan 睡眠上傳」，在最後加入「<b>執行捷徑</b>」。</li>
+            <li>點「捷徑」兩個字，選「HealthSpan 運動上傳」。</li>
+          </ol>
+          <p>這樣只要排一個自動化，兩個都會執行。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="auto">
+          <summary><i class="num">11</i><span>設定時間</span></summary>
+          <div class="fold-body">
+          <ol>
+            <li>捷徑 App 下方點「<b>自動化</b>」→「＋」→「<b>特定時間</b>」。</li>
+            <li>選起床後正在用手機的時間，例如 09:30，重複選「<b>每日</b>」。</li>
+            <li>讓它不用問就執行：看到「<b>立即執行</b>」就選它；看到「<b>執行前詢問</b>」就關掉，再按「不詢問」。</li>
+            <li>選「HealthSpan 睡眠上傳」，完成。</li>
+          </ol>
+          <p class="tipbox">iPhone 鎖定時讀不到健康資料，所以要選正在用手機的時間。偶爾漏一天沒關係，每次都會重抓過去 7 天。</p>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
+        <details class="fold step" data-step="clean">
+          <summary><i class="num">12</i><span>收尾</span></summary>
+          <div class="fold-body">
+          <ul>
+            <li>刪掉備忘錄裡的權杖，也從「最近刪除」清掉。</li>
+            <li>不要把這些捷徑分享給別人，裡面有你的權杖。</li>
+            <li>手機遺失時，到 GitHub 的 Fine-grained tokens 頁面刪掉這把權杖。</li>
+          </ul>
+          <div class="btn-row"><button type="button" class="btn primary" data-done>這步完成了</button></div>
+          </div>
+        </details>
       </div></div>
-    </section>
+    </div></section>
 
-    <section class="part">
-      <h2>三、健身運動捷徑</h2>
-      <p>會帶入每次運動的開始、結束時間和運動分鐘。重量、組數手錶不知道，還是要在網站記錄。</p>
-
-      <div class="step"><input type="checkbox" data-step="exercise" aria-label="完成：運動捷徑"><div>
-        <h3>9. 複製一份，改兩個地方</h3>
-        <ol>
-          <li>長按「HealthSpan 睡眠上傳」→「<b>複製</b>」，打開新的那份，名稱改成：
-            <div class="copy"><pre>HealthSpan 運動上傳</pre></div></li>
-          <li>動作一的類型改成「<b>運動分鐘</b>」。在類型清單搜尋「運動」，名稱可能略有不同，例如「運動時間」。</li>
-          <li>動作二的第一行改成：
-            <div class="copy"><pre>HEALTHSPAN exercise</pre></div></li>
-          <li>按 ▶ 執行，然後看網站「訓練」頁的「Apple Watch 運動」。</li>
-        </ol>
-        <p class="note">類型清單裡如果看得到「體能訓練」，請告訴 Claude，可以改用它，連運動種類都會帶進來。</p>
-      </div></div>
-    </section>
-
-    <section class="part">
-      <h2>四、每天自動上傳</h2>
-
-      <div class="step"><input type="checkbox" data-step="chain" aria-label="完成：串在一起"><div>
-        <h3>10. 把運動接在睡眠後面</h3>
-        <ol>
-          <li>打開「HealthSpan 睡眠上傳」，在最後加入「<b>執行捷徑</b>」。</li>
-          <li>點「捷徑」兩個字，選「HealthSpan 運動上傳」。</li>
-        </ol>
-        <p>這樣只要排一個自動化，兩個都會執行。</p>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="auto" aria-label="完成：自動化"><div>
-        <h3>11. 設定時間</h3>
-        <ol>
-          <li>捷徑 App 下方點「<b>自動化</b>」→「＋」→「<b>特定時間</b>」。</li>
-          <li>選起床後正在用手機的時間，例如 09:30，重複選「<b>每日</b>」。</li>
-          <li>讓它不用問就執行：看到「<b>立即執行</b>」就選它；看到「<b>執行前詢問</b>」就關掉，再按「不詢問」。</li>
-          <li>選「HealthSpan 睡眠上傳」，完成。</li>
-        </ol>
-        <p class="note">iPhone 鎖定時讀不到健康資料，所以要選正在用手機的時間。偶爾漏一天沒關係，每次都會重抓過去 7 天。</p>
-      </div></div>
-
-      <div class="step"><input type="checkbox" data-step="clean" aria-label="完成：收尾"><div>
-        <h3>12. 收尾</h3>
-        <ul>
-          <li>刪掉備忘錄裡的權杖，也從「最近刪除」清掉。</li>
-          <li>不要把這些捷徑分享給別人，裡面有你的權杖。</li>
-          <li>手機遺失時，到 GitHub 的 Fine-grained tokens 頁面刪掉這把權杖。</li>
+    <section class="sec"><div class="wrap">
+      <header class="sec-head"><h2>選做</h2><p>步數、靜止心率、HRV</p></header>
+      <div class="sec-body">
+        <p class="lead">作法和第 9 步一樣：複製一份，改類型和第一行，再接到第 10 步後面。</p>
+        <ul class="opt">
+          <li><b>步數</b><p>類型選「步數」，並把分組（英文是 Group by）設成「天」。第一行改成：</p><div class="copy"><pre>HEALTHSPAN steps</pre></div></li>
+          <li><b>靜止心率</b><p>類型選「靜止心率」。第一行改成：</p><div class="copy"><pre>HEALTHSPAN rhr</pre></div></li>
+          <li><b>HRV</b><p>類型選「心率變異性」。第一行改成：</p><div class="copy"><pre>HEALTHSPAN hrv</pre></div></li>
         </ul>
-      </div></div>
-    </section>
-
-    <section class="part">
-      <h2>選做：步數、靜止心率、HRV</h2>
-      <p>作法和第 9 步一樣：複製一份，改類型和第一行，再接到第 10 步後面。</p>
-      <div class="table-wrap card"><table>
-        <thead><tr><th scope="col">數據</th><th scope="col">動作一的類型</th><th scope="col">第一行</th></tr></thead>
-        <tbody>
-          <tr><td>步數</td><td>步數，並把分組（英文是 Group by）設成「天」</td><td><code>HEALTHSPAN steps</code></td></tr>
-          <tr><td>靜止心率</td><td>靜止心率</td><td><code>HEALTHSPAN rhr</code></td></tr>
-          <tr><td>HRV</td><td>心率變異性</td><td><code>HEALTHSPAN hrv</code></td></tr>
-        </tbody>
-      </table></div>
-      <p class="note">步數一定要以天分組，不然筆數太多，GitHub 會拒收。</p>
-    </section>
-  </main>
+        <p class="tipbox">步數一定要以天分組，不然筆數太多，GitHub 會拒收。</p>
+      </div>
+    </div></section>
+    <footer class="foot"><div class="wrap"><p>打勾的進度只存在這台裝置。</p></div></footer>
+    </main>
+  </div>
 
   <script>
     (function () {
       'use strict';
       var KEY = 'healthspan:setup';
+      var CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3 6-6.6"/></svg>';
       var done = {};
       try { done = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
-      var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-step]'));
+      var steps = Array.prototype.slice.call(document.querySelectorAll('.step'));
+      var isDone = function (s) { return !!done[s.dataset.step]; };
 
       function show() {
-        var n = boxes.filter(function (b) { return b.checked; }).length;
-        document.getElementById('progress').textContent = '已完成 ' + n + ' / ' + boxes.length + ' 步';
-        document.getElementById('bar').style.width = (n / boxes.length) * 100 + '%';
-        boxes.forEach(function (b) { b.closest('.step').classList.toggle('done', b.checked); });
+        var n = steps.filter(isDone).length;
+        document.getElementById('progress').textContent = n === steps.length ? '全部完成' : '已完成 ' + n + ' / ' + steps.length + ' 步';
+        document.getElementById('bar').style.width = (n / steps.length) * 100 + '%';
+        steps.forEach(function (s, i) {
+          var ok = isDone(s), b = s.querySelector('[data-done]');
+          s.classList.toggle('done', ok);
+          s.querySelector('.num').innerHTML = ok ? CHECK + '<span class="vh">已完成</span>' : i + 1;
+          b.textContent = ok ? '改回還沒做' : '這步完成了';
+          b.classList.toggle('primary', !ok && s.dataset.step !== 'token'); // 第一步的主要按鈕是打開 GitHub
+        });
       }
-      boxes.forEach(function (b) {
-        b.checked = !!done[b.dataset.step];
-        b.addEventListener('change', function () {
-          done[b.dataset.step] = b.checked;
+      steps.forEach(function (s) {
+        s.querySelector('[data-done]').addEventListener('click', function () {
+          done[s.dataset.step] = !isDone(s);
           try { localStorage.setItem(KEY, JSON.stringify(done)); } catch (e) {}
           show();
+          if (!isDone(s)) return;
+          // 收起這一步，打開下一個還沒做的
+          s.open = false;
+          var next = steps.slice(steps.indexOf(s) + 1).filter(function (x) { return !isDone(x); })[0];
+          if (next) { next.open = true; next.scrollIntoView({ block: 'start' }); next.querySelector('summary').focus({ preventScroll: true }); }
         });
       });
       show();
+      var first = steps.filter(function (s) { return !isDone(s); })[0];
+      if (first) first.open = true;
 
       // 每個文字框加上「複製」按鈕
       document.querySelectorAll('.copy:not([data-nocopy])').forEach(function (box) {

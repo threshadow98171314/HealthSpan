@@ -53,6 +53,14 @@
     const first = sets.find((s) => s.w != null) || sets[0] || {};
     return { ...ex, sets: sets.length ? sets : [{ w: null, reps: null }], unit: first.unit ?? 'kg', mode: modeOf(first) };
   }
+  // 這個動作上次用的單位與記法：選了練過的動作就自動帶入，不用每次重選
+  function lastSetup(name) {
+    for (const s of HS.store.list('training')) {
+      const ex = s.exercises.find((e) => e.name === name);
+      if (ex && ex.muscle !== 'cardio') { const n = normalize(ex); return { muscle: ex.muscle, unit: n.unit, mode: n.mode }; }
+    }
+    return null;
+  }
   const emptySet = (prev) => (prev ? { ...prev } : { w: null, reps: null });
   const emptyExercise = () => ({ name: '', muscle: 'chest', unit: 'kg', mode: '', sets: [emptySet()] });
   const blank = () => ({ date: HS.todayStr(), title: '', durationMin: null, notes: '', exercises: [emptyExercise()] });
@@ -60,34 +68,35 @@
   function setRow(ex, i, j) {
     const s = ex.sets[j];
     const cardio = ex.muscle === 'cardio';
-    const a = cardio ? ['min', '分鐘', 'numeric'] : ['w', ex.mode === 'side' || ex.mode === 'bar' ? `每邊 ${ex.unit || '刻度'}` : (ex.unit || '刻度'), 'decimal'];
-    const b = cardio ? ['km', '公里（可空白）', 'decimal'] : ['reps', '次數', 'numeric'];
-    return `<div class="set-row">
-      <span class="idx">${j + 1}</span>
-      <input type="number" step="any" min="0" inputmode="${a[2]}" placeholder="${esc(a[1])}" aria-label="第 ${j + 1} 組 ${esc(a[1])}" data-ex="${i}" data-set="${j}" data-field="${a[0]}" value="${s[a[0]] ?? ''}">
-      <input type="number" step="any" min="0" inputmode="${b[2]}" placeholder="${b[1]}" aria-label="第 ${j + 1} 組${b[1]}" data-ex="${i}" data-set="${j}" data-field="${b[0]}" value="${s[b[0]] ?? ''}">
-      <button type="button" class="icon-btn" data-act="del-set" data-ex="${i}" data-set="${j}" aria-label="刪除第 ${j + 1} 組">${icon('x')}</button>
-    </div>`;
+    const [a, b] = columns(ex);
+    const cell = ([field, label, mode]) => `<input type="number" step="any" min="0" inputmode="${mode}" aria-label="第 ${j + 1} 組 ${esc(label)}" data-ex="${i}" data-set="${j}" data-field="${field}" value="${s[field] ?? ''}">`;
+    return `<div class="set-row"><span class="n">${j + 1}</span>${cell(a)}<span aria-hidden="true">${cardio ? '' : '×'}</span>${cell(b)}
+      <button type="button" class="round" data-act="del-set" data-ex="${i}" data-set="${j}" aria-label="刪除第 ${j + 1} 組">${icon('x')}</button></div>`;
+  }
+  // 每組兩欄的意義：[欄位, 標題, 鍵盤]
+  function columns(ex) {
+    if (ex.muscle === 'cardio') return [['min', '分鐘', 'numeric'], ['km', '公里（可空白）', 'decimal']];
+    return [['w', `${ex.mode ? '每邊' : '重量'}（${ex.unit || '刻度'}）`, 'decimal'], ['reps', '次數', 'numeric']];
   }
 
   const options = (list, cur) => list.map(([v, l]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const hint = (ex) => { const last = ex.name && HS.lastLift(ex.name.trim()); return last ? `上次 ${HS.md(last.date)}：${last.text}` : ''; };
 
   function exerciseCard(ex, i) {
     const cardio = ex.muscle === 'cardio';
+    const [a, b] = columns(ex);
     return `<div class="ex-card" data-card="${i}">
-      <div class="ex-head">
-        <label class="field"><span>動作 ${i + 1}</span>
-          <input list="hs-exercise-lib" placeholder="輸入或選擇動作" data-ex="${i}" data-field="name" value="${esc(ex.name)}"></label>
-        <label class="field muscle"><span>主要肌群</span>
-          <select data-ex="${i}" data-field="muscle">${options(Object.entries(MUSCLES), ex.muscle)}</select></label>
-        <button type="button" class="icon-btn" data-act="del-ex" data-ex="${i}" aria-label="刪除動作 ${i + 1}">${icon('trash')}</button>
+      <div class="ex-head"><label for="hs-ex-${i}">動作 ${i + 1}</label><button type="button" class="round" data-act="del-ex" data-ex="${i}" aria-label="刪除動作 ${i + 1}">${icon('trash')}</button></div>
+      <input id="hs-ex-${i}" list="hs-exercise-lib" placeholder="輸入或選擇動作" data-ex="${i}" data-field="name" value="${esc(ex.name)}">
+      <p class="note" data-hint>${esc(hint(ex))}</p>
+      <div class="ex-opts">
+        <label class="field"><span>肌群</span><select data-ex="${i}" data-field="muscle">${options(Object.entries(MUSCLES), ex.muscle)}</select></label>
+        ${cardio ? '' : `<label class="field"><span>單位</span><select data-ex="${i}" data-field="unit">${options(UNITS, ex.unit)}</select></label>
+        <label class="field full"><span>重量怎麼記</span><select data-ex="${i}" data-field="mode">${options(MODES, ex.mode)}</select></label>`}
       </div>
-      ${cardio ? '' : `<div class="form-grid" style="margin-top:8px">
-        <label class="field"><span>重量單位</span><select data-ex="${i}" data-field="unit">${options(UNITS, ex.unit)}</select></label>
-        <label class="field"><span>重量記法</span><select data-ex="${i}" data-field="mode">${options(MODES, ex.mode)}</select></label>
-      </div>`}
-      <div class="set-list">${ex.sets.map((_, j) => setRow(ex, i, j)).join('')}</div>
-      <button type="button" class="btn small ghost" data-act="add-set" data-ex="${i}" style="margin-top:6px">${icon('plus')}新增一組</button>
+      <div class="set-row set-head" aria-hidden="true"><span>組</span><span>${esc(a[1])}</span><span></span><span>${esc(b[1])}</span><span></span></div>
+      ${ex.sets.map((_, j) => setRow(ex, i, j)).join('')}
+      <button type="button" class="btn small" data-act="add-set" data-ex="${i}">${icon('plus')}新增一組</button>
     </div>`;
   }
 
@@ -98,9 +107,9 @@
         <label class="field"><span>時長（分鐘）</span><input type="number" min="0" inputmode="numeric" data-field="durationMin" value="${state.durationMin ?? ''}"></label>
         <label class="field full"><span>訓練主題</span><input list="hs-title-lib" placeholder="例如：胸・肩・三頭" data-field="title" value="${esc(state.title)}"></label>
       </div>
-      <div style="margin-top:16px" id="hs-ex-list">${state.exercises.map(exerciseCard).join('')}</div>
-      <button type="button" class="btn" data-act="add-ex" style="margin-top:10px">${icon('plus')}新增動作</button>
-      <label class="field" style="margin-top:16px"><span>備註</span><textarea data-field="notes" placeholder="狀態、疲勞、疼痛等">${esc(state.notes || '')}</textarea></label>
+      <div id="hs-ex-list">${state.exercises.map(exerciseCard).join('')}</div>
+      <button type="button" class="btn add-ex" data-act="add-ex">${icon('plus')}新增動作</button>
+      <label class="field"><span>備註</span><textarea data-field="notes" placeholder="狀態、疲勞、疼痛等">${esc(state.notes || '')}</textarea></label>
       <datalist id="hs-exercise-lib">${Object.keys(lib).map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
       <datalist id="hs-title-lib">${TITLES.map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist>
     </form>`;
@@ -140,7 +149,8 @@
       title: editing ? '編輯訓練紀錄' : '記錄訓練',
       body: body(state, lib),
       dismissible: false,
-      foot: `${!editing ? '<button type="button" class="btn ghost" data-act="discard">清空</button>' : ''}<button type="button" class="btn" data-close>取消</button><button type="button" class="btn primary" data-act="save">儲存</button>`,
+      tall: true,
+      foot: `${!editing ? '<button type="button" class="btn" data-act="discard">清空</button>' : ''}<button type="button" class="btn" data-close>取消</button><button type="button" class="btn primary" data-act="save">儲存</button>`,
     });
     if (draft) HS.toast('已恢復上次未儲存的內容');
     const root = sheet.el;
@@ -161,10 +171,15 @@
         const i = Number(t.dataset.ex);
         const ex = state.exercises[i];
         ex[field] = t.value;
-        if (field === 'name' && lib[t.value.trim()] && lib[t.value.trim()] !== ex.muscle) {
-          ex.muscle = lib[t.value.trim()];
+        const known = field === 'name' && lib[t.value.trim()];
+        if (known) {
+          // 還沒填數字時才帶入上次的單位與記法，避免改到已經填好的內容
+          const blankSets = ex.sets.every((s) => s.w == null && s.reps == null && s.min == null);
+          Object.assign(ex, { muscle: known }, blankSets ? lastSetup(t.value.trim()) || {} : {});
           redrawCard(i);
           root.querySelector(`[data-card="${i}"] input[data-field="name"]`).focus();
+        } else if (field === 'name') {
+          root.querySelector(`[data-card="${i}"] [data-hint]`).textContent = '';
         }
         // 改單位會套用到這個動作的每一組
         if (field === 'unit') ex.sets.forEach((s) => { s.unit = t.value; });

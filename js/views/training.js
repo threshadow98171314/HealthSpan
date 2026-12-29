@@ -1,13 +1,14 @@
-/* 訓練：紀錄列表（編輯／刪除）、每週頻率、各肌群組數、主要動作進步、自動分析 */
+/* 訓練：肌群熱區 → 現在的狀況 → 紀錄（新增、編輯、刪除）→ 各肌群組數 → 每週次數 → 主要動作進步 → Apple Watch */
 (() => {
   'use strict';
 
   const HS = window.HS;
-  const { esc, chip, icon, fmtDate, fmtNum } = HS;
+  const { esc, md, val, mark, icon, fmtDate, fmtNum } = HS;
   const DAY = 864e5;
   const MAJOR = ['chest', 'back', 'shoulders', 'quads', 'hamstrings', 'glutes', 'biceps', 'triceps'];
-  const WEEKDAY = '日一二三四五六';
   const M = () => HS.training.MUSCLES;
+  let period = null; // 熱區顯示這週或近 4 週平均
+  let shown = 4; // 紀錄先顯示幾筆
 
   const isCardio = (ex) => ex.muscle === 'cardio';
   const kgOf = (x) => HS.training.kgOf(x);
@@ -28,7 +29,6 @@
     }
     return out;
   }
-
   function add(acc, x) {
     acc.sets += x.sets; acc.volume += x.volume; acc.cardioMin += x.cardioMin;
     for (const [m, n] of Object.entries(x.byMuscle)) acc.byMuscle[m] = (acc.byMuscle[m] || 0) + n;
@@ -73,28 +73,116 @@
         l.scale && !l.kg ? '機台刻度' : l.kg && !l.scale ? (l.bar ? 'kg（不含空槓）' : 'kg') : '單位混用'])
       .sort((a, b) => b[1].length - a[1].length)
       .slice(0, 6);
-    // 近 8 週平均（給每週計畫比較用）
-    const last56 = list.filter((s) => age(s) < 56);
-    const avg8 = last56.map(summary).reduce(add, zero());
+    const avgOf = (weeksN) => Object.fromEntries(Object.entries(list.filter((s) => age(s) < weeksN * 7).map(summary).reduce(add, zero()).byMuscle).map(([m, n]) => [m, n / weeksN]));
     return {
       list, total: list.length, week: last7.length, weekStatus: HS.grade('weeklySessions', last7.length),
       lastDate: list[0] && list[0].date,
       last7: last7.map(summary).reduce(add, zero()), prev7: prev7.map(summary).reduce(add, zero()),
-      weeks, liftSeries,
-      avgSessions8: last56.length / 8,
-      avgSetsByMuscle8: Object.fromEntries(Object.entries(avg8.byMuscle).map(([m, n]) => [m, n / 8])),
+      weeks, liftSeries, monday,
+      thisWeek: list.filter((s) => HS.time(s.date) >= monday),
+      avgSessions8: list.filter((s) => age(s) < 56).length / 8,
+      avgSets4: avgOf(4), avgSetsByMuscle8: avgOf(8),
       weekSets: (start) => list.filter((s) => HS.time(s.date) >= start && HS.time(s.date) < start + 7 * DAY).map(summary).reduce(add, zero()),
       weekStart,
     };
   }
   HS.trainingStats = stats;
 
-  // 依紀錄即時計算的分析（規則式）；較完整的評估請 Claude 重新分析
+  // ---------- 文字格式 ----------
+  // 機台名稱拆成「中文名稱」和「型號」，例如 AB-12 - Chest Press 推胸機
+  function splitName(raw) {
+    const s = String(raw);
+    const cjk = s.search(/[㐀-鿿]/);
+    if (cjk <= 0) return [s, ''];
+    const head = s.slice(0, cjk).trim(), zh = s.slice(cjk).trim();
+    if (!/[A-Za-z0-9]/.test(head) || /[（(]$/.test(head)) return [s, ''];
+    const code = head.split(/\s+/)[0];
+    return [zh.replace(/^版 - /, ''), /[0-9-]|^[A-Z]{2,}/.test(code) ? code : head];
+  }
+  HS.splitName = splitName;
+
+  // 一組的重量，例如「空槓＋每邊 25 lbs」；機台刻度沒有單位就只顯示數字
+  function loadLabel(x) {
+    if (x.w == null) return x.bar ? '空槓' : x.kg != null ? `${x.kg} kg` : '自體重';
+    return `${x.bar ? '空槓＋' : ''}${x.perSide ? '每邊 ' : ''}${x.w}${x.unit ? ` ${x.unit}` : ''}`;
+  }
+  // 連續相同的組合併：20 kg × 12 下 × 2 組
+  function setGroups(ex) {
+    if (isCardio(ex)) return ex.sets.map((x) => [`${x.min || 0} 分鐘`, x.km ? `${x.km} km` : '']);
+    const out = [];
+    for (const x of ex.sets) {
+      const l = loadLabel(x), last = out[out.length - 1];
+      if (last && last.l === l && last.r === x.reps) last.n++;
+      else out.push({ l, r: x.reps, n: 1 });
+    }
+    return out.map((g) => [g.l, `${g.r || 0}\u00a0下${g.n > 1 ? `\u00a0×\u00a0${g.n}\u00a0組` : ''}`]);
+  }
+
+  const chips = (ex) => `<div class="sets">${setGroups(ex).map(([a, b]) => `<span><b>${esc(a)}</b>${b ? ` ${esc(b)}` : ''}</span>`).join('')}</div>`;
+
+  // 某個動作上次做的最重一組（每週計畫用）
+  HS.lastLift = (name, muscle) => {
+    for (const s of HS.store.list('training')) {
+      const ex = s.exercises.find((e) => e.name === name && (!muscle || e.muscle === muscle));
+      if (!ex) continue;
+      const best = ex.sets.filter((x) => x.reps > 0).sort((a, b) => (b.w || 0) - (a.w || 0) || b.reps - a.reps)[0];
+      if (best) return { date: s.date, text: `${loadLabel(best)} ×\u00a0${best.reps}\u00a0下` };
+    }
+    return null;
+  };
+
+  // ---------- 目標與熱區 ----------
+  const target = () => (HS.planTarget ? HS.planTarget() : 4);
+  // 每週目標組數：以「每週計畫」為準，沒有計畫時用一般建議 10–20 組
+  function muscleTargets() {
+    const p = HS.A.weeklyPlan;
+    return p && p.muscleTargets ? p.muscleTargets : Object.fromEntries(MAJOR.map((m) => [m, [10, 20]]));
+  }
+  // 人體圖上的部位對應到紀錄裡的肌群；of(肌群) 回傳 { n, full }：n 組、full 組算全亮
+  const SAME = { traps: 'back', sides: 'core', adductors: 'quads' };
+  HS.muscleLevel = (of) => (part) => {
+    if (part === 'knee' || part === 'forearm') return 0;
+    const { n, full } = of(SAME[part] || part);
+    if (!n) return 0;
+    const r = n / full;
+    return r >= 1 ? 4 : r >= 0.7 ? 3 : r >= 0.35 ? 2 : 1;
+  };
+  const setsNow = (st) => (period === 'week' ? st.thisWeek.map(summary).reduce(add, zero()).byMuscle : st.avgSets4);
+  const heat = (st) => {
+    const t = muscleTargets(), sets = setsNow(st);
+    return HS.muscleLevel((m) => ({ n: sets[m] || 0, full: t[m] ? t[m][0] || t[m][1] : 6 }));
+  };
+
+  function plate(st) {
+    return `<div class="plate plate-heat">
+      <div class="seg" role="group" aria-label="熱區顯示的期間">${[['week', '這週'], ['4w', '近 4 週平均']].map(([k, l]) => `<button type="button" data-period="${k}" aria-pressed="${period === k}">${l}</button>`).join('')}</div>
+      <div data-heat>${HS.figure.pair(heat(st))}</div>
+      <p class="heat-key"><span>沒練到</span>${[0, 1, 2, 3, 4].map((n) => `<i class="lv${n}"></i>`).join('')}<span>達到每週目標組數</span></p>
+    </div>`;
+  }
+
+  // 目標組數和實際組數：色帶是目標範圍，實心條是實際
+  function bullets(st) {
+    const sets = setsNow(st), t = muscleTargets();
+    const max = Math.max(...Object.entries(t).map(([m, [, hi]]) => Math.max(hi, sets[m] || 0))) * 1.08;
+    return `<ul class="bullets">${Object.entries(t).map(([m, [lo, hi]]) => {
+      const n = sets[m] || 0, s = lo === 0 && n === 0 ? 'info' : HS.vsTarget(n, [lo, hi]);
+      return `<li><span class="b-name">${mark(s)}${esc(M()[m])}<span class="vh">，${HS.STATUS[s].label}</span></span>
+        <span class="b-track" aria-hidden="true"><i style="left:${(lo / max) * 100}%;width:${((hi - lo) / max) * 100}%"></i><b style="width:${(n / max) * 100}%"></b></span>
+        <span class="b-val"><span class="n">${Number.isInteger(n) ? n : n.toFixed(1)}</span><small>目標 ${lo}–${hi}${lo === 0 ? '，可選' : ''}</small></span></li>`;
+    }).join('')}</ul>`;
+  }
+
+  // ---------- 依紀錄即時計算的分析（規則式） ----------
+  const watchSessions = () => (HS.health ? HS.health.sessions() : []);
+  const spanMin = (x) => Math.round((Date.parse(x.end) - Date.parse(x.start)) / 60000);
+
   function insights(st) {
     if (!st.total) return [];
-    const out = [{ s: st.weekStatus, text: `近 7 天訓練 ${st.week} 次；每週計畫是 ${target()} 次。` }];
+    const out = [];
     const gap = HS.daysSince(st.lastDate);
-    if (gap >= 8) out.push({ s: gap >= 14 ? 'warn' : 'fair', text: `距離上次訓練已經 ${gap} 天。` });
+    if (gap >= 8) out.push({ s: gap >= 14 ? 'warn' : 'fair', text: `距離上次訓練已經 ${gap} 天，恢復的前兩週重量先降 10–20%。` });
+    else out.push({ s: st.weekStatus, text: `近 7 天訓練 ${st.week} 次；每週計畫是 ${target()} 次。` });
     const targets = muscleTargets();
     const low = Object.entries(targets).filter(([m, [lo]]) => lo > 0 && (st.last7.byMuscle[m] || 0) < lo).map(([m]) => M()[m]);
     if (st.week && low.length) out.push({ s: 'fair', text: `近 7 天還沒達到每週目標組數的肌群：${low.join('、')}。` });
@@ -102,167 +190,131 @@
     if (high.length) out.push({ s: 'fair', text: `${high.join('、')}，明顯超過目標，留意恢復與關節負擔。` });
     if (st.prev7.volume > 0 && st.last7.volume > 0) {
       const r = st.last7.volume / st.prev7.volume - 1;
-      out.push({ s: r < -0.3 ? 'fair' : 'good', text: `近 7 天訓練量 ${fmtNum(st.last7.volume)} kg，比前 7 天 ${r >= 0 ? '多' : '少'} ${Math.abs(Math.round(r * 100))}%。` });
+      out.push({ s: r < -0.3 ? 'fair' : 'good', text: `近 7 天訓練量 ${fmtNum(st.last7.volume)} kg，比前 7 天${r >= 0 ? '多' : '少'} ${Math.abs(Math.round(r * 100))}%。` });
     }
     // 手錶記到、但那天沒有重訓紀錄的運動，視為有氧
     const logged = new Set(st.list.map((s) => s.date));
     const watchMin = watchSessions().filter((x) => HS.daysSince(x.date) < 7 && !logged.has(x.date)).reduce((a, x) => a + (x.activeMin || spanMin(x)), 0);
     const cardio = st.last7.cardioMin + watchMin;
-    out.push({ s: cardio >= 60 ? 'good' : 'fair', text: `近 7 天有氧 ${cardio} 分鐘${watchMin ? `（其中 ${watchMin} 分鐘來自 Apple Watch）` : ''}；為了提升 HDL、降低血壓，建議每週 60–135 分鐘。` });
-    for (const [name, pts, unit] of st.liftSeries.slice(0, 4)) {
-      if (pts.length < 2) continue;
-      const d = pts[pts.length - 1].v - pts[0].v;
-      const u = unit.startsWith('kg') ? 'kg' : '';
-      out.push({ s: d >= 0 ? 'good' : 'fair', text: `${name}：估計 1RM ${pts[pts.length - 1].v}${u ? ` ${u}` : `（${unit}）`}，比 ${fmtDate(pts[0].date)} ${d >= 0 ? '進步' : '下降'} ${Math.abs(d).toFixed(1)}${u ? ` ${u}` : ''}。` });
-    }
+    const from = !watchMin ? '' : watchMin === cardio ? '（由 Apple Watch 記錄）' : `（其中 ${watchMin} 分鐘由 Apple Watch 記錄）`;
+    out.push({ s: cardio >= 60 ? 'good' : 'fair', text: `近 7 天有氧 ${cardio} 分鐘${from}${cardio >= 60 ? '，達到建議的每週 60–135 分鐘。' : '；為了提升 HDL、降低血壓，建議每週 60–135 分鐘。'}` });
     return out;
   }
+  const says = (list) => `<ul class="says">${list.map((i) => `<li>${mark(i.s)}<span>${esc(i.text)}</span></li>`).join('')}</ul>`;
+  HS.says = says;
 
-  // 連續相同的組合併顯示，例如「空槓+兩邊各25lbs × 12 × 3 組」
-  function setText(ex) {
-    if (isCardio(ex)) return ex.sets.map((x) => `${x.min || 0} 分鐘${x.km ? `／${x.km} km` : ''}`).join('、');
-    const label = (x) => `${x.load || (x.w != null ? `${x.w}${x.unit || ''}` : x.kg != null ? `${x.kg}kg` : '自體重')} × ${x.reps || 0}`;
-    const groups = [];
-    for (const x of ex.sets) {
-      const l = label(x);
-      if (groups.length && groups[groups.length - 1][0] === l) groups[groups.length - 1][1]++;
-      else groups.push([l, 1]);
-    }
-    return groups.map(([l, n]) => (n > 1 ? `${l} × ${n} 組` : l)).join('、');
+  // ---------- 主要動作 ----------
+  const liftUnit = (unit) => (unit.startsWith('kg') ? 'kg' : '');
+  function liftRow([name, pts, unit]) {
+    const [zh, code] = splitName(name);
+    const last = pts[pts.length - 1], d = last.v - pts[0].v;
+    return `<button type="button" class="row lift" data-lift="${esc(name)}">
+      <span class="row-name"><b>${esc(zh)}</b><small>${esc([code, pts.length > 1 ? `比 ${md(pts[0].t)} ${Math.abs(d) < 0.05 ? '持平' : `${d > 0 ? '進步' : '下降'} ${Math.abs(d).toFixed(1)}`}` : '只有一次紀錄'].filter(Boolean).join('・'))}</small></span>
+      ${HS.spark(pts, 84, 34) || '<span></span>'}
+      <span class="row-val">${val(last.v, liftUnit(unit) || '刻度')}</span>${icon('chev')}
+    </button>`;
+  }
+  function liftDetail(name) {
+    const l = stats().liftSeries.find((x) => x[0] === name);
+    if (!l) return;
+    const [, pts, unit] = l;
+    const [zh, code] = splitName(name);
+    const last = pts[pts.length - 1];
+    const sheet = HS.openSheet({
+      title: zh,
+      body: `<div class="dt-top"><span class="dt-val">${val(last.v, liftUnit(unit) || '刻度')}</span></div>
+        <p class="dt-sub">${HS.dots([code, `${fmtDate(last.date)} 估計最大重量`, unit])}</p>
+        ${pts.length > 1 ? '<h3>趨勢</h3><div data-line></div>' : ''}
+        <p class="note" style="margin-top:16px">「估計最大重量」是用重量和次數推算出一次能舉起的極限（Epley 公式，只採 12 下以內的組），用來比較前後有沒有變強，不需要真的去測。</p>
+        <h3>歷次紀錄</h3>
+        <ul class="hist plain">${stats().list.filter((s) => s.exercises.some((e) => e.name === name)).map((s) => `<li><div><b>${esc(fmtDate(s.date))}</b>${s.exercises.filter((e) => e.name === name).map(chips).join('')}</div></li>`).join('')}</ul>`,
+    });
+    if (pts.length > 1) HS.charts.line(sheet.el.querySelector('[data-line]'), { points: pts, unit: liftUnit(unit), fmt: (v) => String(v), label: zh });
   }
 
-  // ---------- Apple Watch ----------
-  const watchSessions = () => (HS.health ? HS.health.sessions() : []);
-  const spanMin = (x) => Math.round((Date.parse(x.end) - Date.parse(x.start)) / 60000);
-  const clock = (iso) => { const d = new Date(iso); return `${HS.pad2(d.getHours())}:${HS.pad2(d.getMinutes())}`; };
+  // ---------- 紀錄 ----------
+  function sessionItem(s, open) {
+    const x = summary(s);
+    // 同一天手錶記到最長的一次運動，當作這次訓練的實際時間
+    const watch = watchSessions().filter((y) => y.date === s.date).sort((a, b) => spanMin(b) - spanMin(a))[0];
+    const small = [`${x.sets} 組`, x.volume ? `總量 ${fmtNum(x.volume)} kg` : '', x.cardioMin ? `有氧 ${x.cardioMin} 分鐘` : '', s.durationMin ? `${s.durationMin} 分鐘` : ''].filter(Boolean).join('・');
+    return `<details class="fold log"${open ? ' open' : ''}>
+      <summary><span class="log-d"><span class="n">${esc(md(s.date))}</span><small>${HS.weekday(s.date)}</small></span><span class="log-t"><b>${esc(s.title || '訓練')}</b><small>${esc(small)}</small></span></summary>
+      <div class="fold-body">
+        ${watch ? `<p class="note">Apple Watch 記錄 ${HS.clock(watch.start)}–${HS.clock(watch.end)}</p>` : ''}
+        <ul class="log-ex">${s.exercises.map((ex) => {
+          const [zh, code] = splitName(ex.name);
+          return `<li><p><b>${esc(zh)}</b> <small>${esc([code, M()[ex.muscle]].filter(Boolean).join('・'))}</small></p>
+            ${chips(ex)}
+            ${ex.note ? `<p class="note">${esc(ex.note)}</p>` : ''}${ex.inferred ? `<p class="note">${esc(ex.inferred)}${ex.originalName ? `（原寫「${esc(ex.originalName)}」）` : ''}</p>` : ''}</li>`;
+        }).join('')}</ul>
+        ${s.notes ? `<p class="note">備註：${esc(s.notes)}</p>` : ''}
+        ${s.readonly ? '' : `<div class="btn-row"><button type="button" class="btn small" data-act="edit" data-id="${esc(s.id)}">${icon('edit')}編輯</button><button type="button" class="btn small danger" data-act="delete" data-id="${esc(s.id)}">${icon('trash')}刪除</button></div>`}
+      </div></details>`;
+  }
+  const logList = (st) => `<div class="folds">${st.list.slice(0, shown).map((s, i) => sessionItem(s, i === 0)).join('')}</div>${st.total > shown ? `<button type="button" class="btn" data-act="more">顯示其他 ${st.total - shown} 筆</button>` : ''}`;
 
-  function watchSection(st) {
-    if (!HS.health) return '';
+  // ---------- Apple Watch ----------
+  function watchBlock(st) {
     const h = HS.health.data();
     const status = HS.health.status();
     const list = watchSessions();
-    const last = h.received.exercise || h.received.workout;
-    const head = `<div class="section-head"><h2>Apple Watch 運動</h2><span class="sub">${status.busy ? '正在整理匯入檔…' : last ? `最後收到 ${esc(fmtDate(last.slice(0, 10)))}` : '尚未收到'}</span></div>
-      ${[status.error, ...h.problems].filter(Boolean).map((t) => `<p class="gate-err">${esc(t)}</p>`).join('')}`;
+    const alerts = [status.error, ...h.problems].filter(Boolean).map((t) => `<p class="alert">${mark('warn')}<span>${esc(t)}</span></p>`).join('');
     if (!list.length && !h.exerciseMin.length) {
-      return `<section class="section">${head}<div class="card empty">
-        <h3>還沒有 Apple Watch 運動數據</h3>
-        <p>照「捷徑設定教學」建立「HealthSpan 運動上傳」後，每天會自動帶入運動時段與運動分鐘。</p>
-        <a class="btn" href="setup.html">打開設定教學</a>
-      </div></section>`;
+      return `${alerts}<p class="lead">還沒有收到運動數據。照教學建立「HealthSpan 運動上傳」捷徑後，每天會自動帶入運動時段和分鐘數。</p><div class="btn-row"><a class="btn" href="setup.html">打開設定教學</a></div>`;
     }
     const logged = new Set(st.list.map((s) => s.date));
-    const rows = list.slice(0, 20).map((x) => `<tr>
-      <th scope="row">${esc(fmtDate(x.date))}（${WEEKDAY[HS.parseDate(x.date).getDay()]}）</th>
-      <td>${esc(x.name || '運動')}</td><td>${clock(x.start)}–${clock(x.end)}</td><td>${spanMin(x)}</td><td>${x.activeMin || '—'}</td>
-      <td>${logged.has(x.date) ? '有' : '<span class="muted">沒有</span>'}</td></tr>`).join('');
-    return `<section class="section">${head}
-      <div class="grid g2">
-        <div class="card"><div class="card-head"><h3>每天運動分鐘</h3><span class="muted">最近 14 天，Apple 預設目標 30 分鐘</span></div>
-          <div class="chart short"><canvas id="aw-exercise" role="img" aria-label="每天運動分鐘長條圖"></canvas></div></div>
-        <div class="card"><div class="card-head"><h3>運動時段</h3><span class="muted">由手錶的運動分鐘推算</span></div>
-          ${rows ? `<div class="table-wrap"><table>
-            <thead><tr><th scope="col">日期</th><th scope="col">類型</th><th scope="col">時間</th><th scope="col">全長 分</th><th scope="col">運動 分</th><th scope="col">訓練紀錄</th></tr></thead>
-            <tbody>${rows}</tbody></table></div>` : '<p class="muted">還沒有連續 10 分鐘以上的運動。</p>'}</div>
-      </div>
-    </section>`;
+    return `${alerts}${h.exerciseMin.length ? '<div data-ex-min></div>' : ''}
+      ${list.length ? `<div class="folds">${HS.fold('運動時段', `<ul class="hist plain">${list.slice(0, 20).map((x) => `<li><span><b>${esc(md(x.date))} ${HS.weekday(x.date)}　${esc(x.name || '運動')}</b><small>${HS.clock(x.start)}–${HS.clock(x.end)}・${logged.has(x.date) ? '有訓練紀錄' : '沒有訓練紀錄'}</small></span>${val(x.activeMin || spanMin(x), '分')}</li>`).join('')}</ul>`, { small: `最近 ${Math.min(20, list.length)} 次` })}</div>` : ''}`;
   }
 
-  function sessionCard(s) {
-    const x = summary(s);
-    const wd = WEEKDAY[HS.parseDate(s.date).getDay()];
-    // 同一天手錶記到最長的一次運動，當作這次訓練的實際時間
-    const watch = watchSessions().filter((y) => y.date === s.date).sort((a, b) => spanMin(b) - spanMin(a))[0];
-    const meta = [`${fmtDate(s.date)}（${wd}）`, s.durationMin ? `${s.durationMin} 分鐘` : '', watch ? `Apple Watch ${clock(watch.start)}–${clock(watch.end)}` : '', `${x.sets} 組`, x.volume ? `${fmtNum(x.volume)} kg` : '', x.cardioMin ? `有氧 ${x.cardioMin} 分鐘` : ''].filter(Boolean).join('・');
-    return `<div class="card log-item">
-      <div class="log-head">
-        <div><h3>${esc(s.title || '訓練')}</h3><div class="log-meta">${esc(meta)}</div></div>
-        ${s.readonly ? '' : `<div class="btn-row">
-          <button type="button" class="btn small" data-act="edit" data-id="${esc(s.id)}">${icon('edit')}編輯</button>
-          <button type="button" class="btn small danger" data-act="delete" data-id="${esc(s.id)}">${icon('trash')}刪除</button>
-        </div>`}
-      </div>
-      <div class="log-body">
-        ${s.exercises.map((ex) => `<div><strong>${esc(ex.name)}</strong> <span class="muted">${esc(M()[ex.muscle] || '')}</span>　${esc(setText(ex))}${ex.note ? `<span class="muted">（${esc(ex.note)}）</span>` : ''}${ex.inferred ? `<div class="muted" style="font-size:12px">推定：${esc(ex.inferred)}${ex.originalName ? `（原寫「${esc(ex.originalName)}」）` : ''}</div>` : ''}</div>`).join('')}
-        ${s.notes ? `<div class="muted">備註：${esc(s.notes)}</div>` : ''}
-      </div>
-    </div>`;
+  function title(st) {
+    if (!st.total) return '記下第一次訓練，這裡就會開始統計';
+    const n = st.thisWeek.length, gap = HS.daysSince(st.lastDate);
+    if (n >= target()) return `這週練了 ${n} 次，達成計畫`;
+    if (gap >= 10) return `已經 ${gap} 天沒有重訓，這週重新開始`;
+    return n ? `這週練了 ${n} 次，再 ${target() - n} 次就達成` : '這週還沒開始練';
   }
-
-  // 每週目標組數：以「每週計畫」為準，沒有計畫時用一般建議 10–20 組
-  const target = () => (HS.planTarget ? HS.planTarget() : 4);
-  function muscleTargets() {
-    const p = HS.A.weeklyPlan;
-    return p && p.muscleTargets ? p.muscleTargets : Object.fromEntries(MAJOR.map((m) => [m, [10, 20]]));
-  }
-
-  function muscleBars(st) {
-    return Object.entries(muscleTargets()).map(([m, t]) => {
-      const n = st.last7.byMuscle[m] || 0;
-      const s = HS.vsTarget ? HS.vsTarget(n, t) : HS.grade('weeklySets', n);
-      return `<div class="metric-row" style="padding:7px 0;border-bottom:1px solid var(--line-2)">
-        <span>${esc(M()[m])} <span class="muted">目標 ${t[0]}–${t[1]}${t[0] === 0 ? '（可選）' : ''}</span></span>
-        <span class="num">${n} 組 ${chip(s)}</span>
-      </div>`;
-    }).join('');
-  }
-
-  const STORAGE_NOTE = '紀錄會自動同步到你的私人 GitHub 數據倉庫，手機和電腦看到的是同一份；沒有網路時會先存在裝置，連線後自動補傳。';
 
   HS.views.training = {
     title: '訓練',
     render(root) {
       const st = stats();
-      const ins = insights(st);
+      if (period == null) period = st.thisWeek.length ? 'week' : '4w';
+      const last = HS.health && HS.health.data().received;
+      const got = last && (last.exercise || last.workout);
       root.innerHTML = `
-        <header class="page-head">
-          <div>
-            <h1>訓練</h1>
-            <div class="sub">${st.total ? `共 ${st.total} 筆・最近一次 ${esc(fmtDate(st.lastDate))}（${esc(HS.ago(st.lastDate))}）` : '尚無紀錄'}</div>
-          </div>
-          <button type="button" class="btn primary desktop-only" data-act="new">${icon('plus')}記錄訓練</button>
-        </header>
-
-        <section class="card hero">
-          ${HS.sectionComment('training')}
-          ${ins.length ? `<div class="section-head" style="margin:16px 0 8px"><h3>自動分析</h3><span class="sub">依紀錄即時計算</span></div>
-            <ul class="mini-list">${ins.map((i) => `<li style="justify-content:flex-start;align-items:flex-start">${chip(i.s)}<span style="color:var(--ink)">${esc(i.text)}</span></li>`).join('')}</ul>` : ''}
-          <p class="metric-meta" style="margin:12px 0 0">${STORAGE_NOTE}</p>
-        </section>
-
-        ${st.total ? `
-        <section class="section grid g2">
-          <div class="card">
-            <div class="card-head"><h3>每週訓練次數</h3><span class="muted">近 12 週，計畫每週 ${target()} 次</span></div>
-            <div class="chart short"><canvas id="tr-weeks" role="img" aria-label="近 12 週每週訓練次數長條圖"></canvas></div>
-          </div>
-          <div class="card">
-            <div class="card-head"><h3>近 7 天各肌群組數</h3><span class="muted">以主要肌群計算，目標見每週計畫</span></div>
-            ${muscleBars(st)}
-          </div>
-        </section>
-        ${st.liftSeries.length ? `<section class="section">
-          <div class="section-head"><h2>主要動作進步</h2><span class="sub">估計 1RM（Epley 公式，採 12 下以內的組）；機台沒有標單位時用刻度數字比較</span></div>
-          <div class="grid g2">${st.liftSeries.map(([name, , unit], i) => `<div class="card"><div class="card-head"><h3>${esc(name)}</h3><span class="muted">${esc(unit)}</span></div><div class="chart short"><canvas data-lift="${i}" role="img" aria-label="${esc(name)}估計 1RM 趨勢"></canvas></div></div>`).join('')}</div>
-        </section>` : ''}` : ''}
-
-        ${watchSection(st)}
-
-        <section class="section">
-          <div class="section-head"><h2>紀錄</h2></div>
-          ${st.total ? `<div class="log">${st.list.map(sessionCard).join('')}</div>` : `<div class="card empty">
-            <h3>還沒有訓練紀錄</h3>
-            <p>每次訓練後記下動作、重量與次數，這裡會自動統計每週頻率、各肌群組數與主要動作的進步，並一起納入整體分析。</p>
-            <button type="button" class="btn primary" data-act="new">${icon('plus')}記錄第一次訓練</button>
-          </div>`}
-        </section>
-
-        <button type="button" class="fab" data-act="new">${icon('plus')}記錄訓練</button>`;
+        ${HS.hero({
+          title: HS.phrase(title(st)),
+          sub: st.total ? `共 ${st.total} 次紀錄・最近一次 ${md(st.lastDate)}` : '記下動作、重量和次數，會自動算出每週次數、各肌群組數和進步幅度。',
+          actions: `<div class="btn-row"><button type="button" class="btn primary" data-log>${icon('plus')}記錄訓練</button></div>`,
+          plate: plate(st),
+          cls: 'hero-heat',
+        })}
+        ${st.total ? HS.section('現在的狀況', '依紀錄即時計算', `${says(insights(st))}${HS.A.sections.training ? `<div class="folds">${HS.fold('AI 評語', `<p class="lead">${esc(HS.A.sections.training)}</p>`)}</div>` : ''}`) : ''}
+        ${st.total ? HS.section('訓練紀錄', `共 ${st.total} 次，點開可以編輯或刪除`, `<div data-log-list>${logList(st)}</div>`) : ''}
+        ${st.total ? HS.section('各肌群組數', `<span data-period-name>${period === 'week' ? '這週' : '近 4 週，每週平均'}</span>；色帶是每週目標`, `<div data-bullets>${bullets(st)}</div>`) : ''}
+        ${st.total ? HS.section('每週次數', `近 12 週；虛線是計畫的每週 ${target()} 次`, '<div data-weeks></div>') : ''}
+        ${st.liftSeries.length ? HS.section('主要動作進步', '估計最大重量，點開看趨勢', `<div class="rows">${st.liftSeries.map(liftRow).join('')}</div>`) : ''}
+        ${HS.health ? HS.section('Apple Watch 運動', got ? `最後收到 ${md(got.slice(0, 10))}${HS.health.data().exerciseMin.length ? '；虛線是每天 30 分鐘' : ''}` : '尚未收到', watchBlock(st)) : ''}
+        ${HS.foot('<p>訓練和睡眠紀錄會自動同步到你的私人數據倉庫；沒有網路時先存在這台裝置，連線後自動補傳。</p>')}`;
 
       root.onclick = (e) => {
+        const p = e.target.closest('[data-period]');
+        if (p) {
+          period = p.dataset.period;
+          root.querySelectorAll('[data-period]').forEach((b) => b.setAttribute('aria-pressed', String(b === p)));
+          root.querySelector('[data-heat]').innerHTML = HS.figure.pair(heat(st));
+          if (st.total) {
+            root.querySelector('[data-bullets]').innerHTML = bullets(st);
+            root.querySelector('[data-period-name]').textContent = period === 'week' ? '這週' : '近 4 週，每週平均';
+          }
+        }
+        const lift = e.target.closest('[data-lift]');
+        if (lift) liftDetail(lift.dataset.lift);
         const b = e.target.closest('[data-act]');
         if (!b) return;
-        if (b.dataset.act === 'new') HS.training.open();
+        if (b.dataset.act === 'more') { shown += 100; root.querySelector('[data-log-list]').innerHTML = logList(st); }
         if (b.dataset.act === 'edit') HS.training.open(b.dataset.id);
         if (b.dataset.act === 'delete') {
           const s = HS.store.get('training', b.dataset.id);
@@ -273,27 +325,14 @@
         }
       };
 
-      const exMin = HS.health ? HS.health.data().exerciseMin.slice(-14) : [];
-      if (HS.charts.ok && exMin.length && root.querySelector('#aw-exercise')) {
-        HS.charts.bars(root.querySelector('#aw-exercise'), {
-          labels: exMin.map((x) => HS.md(HS.time(x.date))),
-          values: exMin.map((x) => x.min),
-          statuses: exMin.map((x) => (x.min >= 30 ? 'good' : x.min >= 15 ? 'fair' : 'warn')),
-          format: (v) => `${v} 分鐘`,
-        });
-      }
-      if (!HS.charts.ok || !st.total) return;
-      const c = HS.A.criteria.weeklySessions;
-      HS.charts.bars(root.querySelector('#tr-weeks'), {
-        labels: st.weeks.map((w) => `${HS.md(w.start)} 週`),
-        values: st.weeks.map((w) => w.n),
-        statuses: st.weeks.map((w) => HS.grade('weeklySessions', w.n)),
-        zones: c.zones,
-        format: (v) => `${v} 次`,
+      HS.charts.bars(root.querySelector('[data-weeks]'), {
+        items: st.weeks.map((w) => ({ label: md(w.start), tip: `${md(w.start)} 起的一週`, value: w.n, on: w.n >= target() })),
+        target: target(), unit: ' 次', label: '每週訓練次數',
       });
-      root.querySelectorAll('canvas[data-lift]').forEach((cv) => {
-        const [name, pts, unit] = st.liftSeries[Number(cv.dataset.lift)];
-        HS.charts.trend(cv, { key: 'e1rm', label: `${name} 估計 1RM`, unit: unit.startsWith('kg') ? 'kg' : `（${unit}）`, points: pts });
+      const exMin = HS.health ? HS.health.data().exerciseMin.slice(-14) : [];
+      HS.charts.bars(root.querySelector('[data-ex-min]'), {
+        items: exMin.map((x) => ({ label: md(x.date), tip: `${md(x.date)} ${HS.weekday(x.date)}`, value: x.min, on: x.min >= 30 })),
+        target: 30, unit: ' 分鐘', label: '每天運動分鐘',
       });
     },
   };
